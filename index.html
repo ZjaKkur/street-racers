@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Street Racers (Version 1)</title>
+  <meta name="description" content="Street Racers (Version 1): Juego de carreras 3D WebGL con 16 vehículos icónicos Muscle, JDM, Italianos y Alemanes, personalización estética y mecánica, y 7 pistas internacionales." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./src/styles/main.css" />
+</head>
+<body>
+  <!-- Shared Fullscreen WebGL Canvas Container -->
+  <div id="webgl-container" aria-hidden="true"></div>
+
+  <!-- Speed Lines Overlay (active during Nitro) -->
+  <div id="nitro-speedlines" aria-hidden="true"></div>
+
+  <!-- Persistent Top Navigation Bar (hidden during active race) -->
+  <header id="top-bar" class="top-bar">
+    <div class="top-bar-left">
+      <button id="nav-logo" class="brand-btn" data-nav="title" title="Ir al inicio">
+        <span class="brand-flag" aria-hidden="true"></span>
+        <span class="brand-title">STREET RACERS</span>
+        <span class="brand-ver">V1</span>
+      </button>
+      <nav class="nav-tabs" aria-label="Navegación principal">
+        <button id="nav-home" class="nav-tab active" data-nav="title">Inicio</button>
+        <button id="nav-garage" class="nav-tab" data-nav="garage">Garaje</button>
+        <button id="nav-customize" class="nav-tab" data-nav="customize">Taller</button>
+        <button id="nav-tracks" class="nav-tab" data-nav="tracks">Pistas</button>
+      </nav>
+    </div>
+    <div class="top-bar-right">
+      <div id="active-car-chip" class="active-car-chip" title="Vehículo activo">
+        <span class="car-chip-dot" id="active-car-swatch"></span>
+        <span class="car-chip-name" id="active-car-name">Camaro ZL1 Apex</span>
+        <span class="car-chip-pi" id="active-car-pi">S 760</span>
+      </div>
+      <div class="credits-pill" title="Créditos disponibles">
+        <span class="credits-symbol">$</span>
+        <span id="hud-credits">100,000</span>
+      </div>
+      <button id="btn-mute-top" class="icon-btn" title="Silenciar / Activar audio" aria-label="Silenciar audio">
+        <span id="mute-icon-label">SFX ON</span>
+      </button>
+      <button id="btn-settings-top" class="icon-btn" title="Audio y controles" aria-label="Configuración">
+        AJUSTES
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== SCREEN 1: TITLE ==================== -->
+  <section id="screen-title" class="screen screen-title active">
+    <div class="title-hero-bg" aria-hidden="true">
+      <img src="./assets/images/hero_cover.webp" alt="" class="title-hero-img" />
+      <div class="title-vignette"></div>
+    </div>
+
+    <div class="title-content">
+      <div class="title-eyebrow">CAMPEONATO MUNDIAL CALLEJERO · 16 VEHÍCULOS · 7 CIRCUITOS</div>
+      <h1 class="title-headline">STREET RACERS</h1>
+      <p class="title-subtitle">VERSION 1 — MUSCLE · JDM · EXÓTICOS ITALIANOS · INGENIERÍA ALEMANA</p>
+
+      <div class="title-actions">
+        <button id="btn-enter-garage" class="btn btn-primary btn-lg">ENTRAR AL GARAJE</button>
+        <button id="btn-quick-race" class="btn btn-amber btn-lg">CARRERA RÁPIDA</button>
+        <button id="btn-open-tracks" class="btn btn-secondary btn-lg">PISTAS MUNDIALES</button>
+      </div>
+
+      <div class="title-secondary-actions">
+        <button id="btn-watch-trailer" class="btn btn-ghost">▶ VER TRÁILER INTRO</button>
+        <button id="btn-open-settings" class="btn btn-ghost">AUDIO Y CONTROLES</button>
+      </div>
+    </div>
+
+    <div class="title-divisions-strip" aria-label="Categorías de vehículos">
+      <button class="division-card-mini" data-quick-div="muscle">
+        <img src="./assets/images/div_muscle.webp" alt="American Muscle" />
+        <div class="div-mini-meta">
+          <span class="div-mini-tag">EE. UU. · 4 AUTOS</span>
+          <strong>AMERICAN MUSCLE</strong>
+          <small>Camaro · Mustang · Charger · Challenger</small>
+        </div>
+      </button>
+      <button class="division-card-mini" data-quick-div="jdm">
+        <img src="./assets/images/div_jdm.webp" alt="JDM Japón" />
+        <div class="div-mini-meta">
+          <span class="div-mini-tag">JAPÓN · 5 AUTOS</span>
+          <strong>LEYENDAS JDM</strong>
+          <small>86 · Supra · GT-R R34 · NSX · RX-7</small>
+        </div>
+      </button>
+      <button class="division-card-mini" data-quick-div="italian">
+        <img src="./assets/images/div_italian.webp" alt="Exóticos Italia" />
+        <div class="div-mini-meta">
+          <span class="div-mini-tag">ITALIA · 4 AUTOS</span>
+          <strong>EXÓTICOS ITALIANOS</strong>
+          <small>488 Pista · F40 · Aventador · Huracán</small>
+        </div>
+      </button>
+      <button class="division-card-mini" data-quick-div="german">
+        <img src="./assets/images/div_german.webp" alt="Ingeniería Alemania" />
+        <div class="div-mini-meta">
+          <span class="div-mini-tag">ALEMANIA · 3 AUTOS</span>
+          <strong>INGENIERÍA ALEMANA</strong>
+          <small>AMG GT R · BMW M4 · Audi R8 V10</small>
+        </div>
+      </button>
+    </div>
+  </section>
+
+  <!-- ==================== SCREEN 2: GARAGE ==================== -->
+  <section id="screen-garage" class="screen screen-garage">
+    <div class="garage-top-filters" id="garage-division-tabs">
+      <!-- Populated by garageUI.js -->
+    </div>
+
+    <div class="garage-viewport-hint">Arrastra para girar 360° · Rueda para zoom</div>
+
+    <aside class="garage-specs-panel" id="garage-specs-panel">
+      <!-- Populated by garageUI.js -->
+    </aside>
+
+    <div class="garage-carousel-wrap">
+      <div class="garage-carousel" id="garage-carousel">
+        <!-- Populated by garageUI.js -->
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SCREEN 3: CUSTOMIZE ==================== -->
+  <section id="screen-customize" class="screen screen-customize">
+    <div class="customize-camera-bar" id="customize-camera-bar">
+      <button class="cam-btn active" data-cam="overview">General</button>
+      <button class="cam-btn" data-cam="front">Frente</button>
+      <button class="cam-btn" data-cam="rear">Trasera</button>
+      <button class="cam-btn" data-cam="wheels">Rines</button>
+      <button class="cam-btn" data-cam="hood">Motor</button>
+      <button id="btn-custom-rev" class="cam-btn cam-btn-accent">⚡ Probar Motor</button>
+    </div>
+
+    <div class="customize-left-stats" id="customize-live-stats">
+      <!-- Live stat bars + hover delta preview -->
+    </div>
+
+    <aside class="customize-drawer">
+      <div class="drawer-header">
+        <div>
+          <span class="drawer-kicker">TALLER DE PERSONALIZACIÓN</span>
+          <h2 id="custom-car-title">Camaro ZL1 Apex</h2>
+        </div>
+        <div class="pi-badge" id="custom-pi-badge">
+          <span class="pi-letter">S</span>
+          <span class="pi-num">760</span>
+        </div>
+      </div>
+
+      <div class="drawer-main-tabs">
+        <button id="tab-visual" class="drawer-tab active" data-ctab="visual">Estética y Aditamientos</button>
+        <button id="tab-performance" class="drawer-tab" data-ctab="performance">Rendimiento y Piezas</button>
+      </div>
+
+      <div class="drawer-body" id="customize-drawer-body">
+        <!-- Populated by customizeUI.js -->
+      </div>
+
+      <div class="drawer-footer">
+        <button id="btn-custom-back-garage" class="btn btn-secondary">← Garaje</button>
+        <button id="btn-custom-to-tracks" class="btn btn-primary">ELEGIR PISTA →</button>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ==================== SCREEN 4: TRACKS ==================== -->
+  <section id="screen-tracks" class="screen screen-tracks">
+    <div class="tracks-layout">
+      <div class="tracks-main">
+        <div class="tracks-header">
+          <div>
+            <span class="drawer-kicker">CALENDARIO INTERNACIONAL</span>
+            <h2>PISTAS MUNDIALES</h2>
+          </div>
+          <div class="continent-tabs" id="track-continent-tabs">
+            <!-- Populated by trackUI.js -->
+          </div>
+        </div>
+        <div class="tracks-grid" id="tracks-grid">
+          <!-- Populated by trackUI.js -->
+        </div>
+      </div>
+
+      <aside class="race-setup-panel" id="race-setup-panel">
+        <!-- Populated by trackUI.js -->
+      </aside>
+    </div>
+  </section>
+
+  <!-- ==================== SCREEN 5: LOADING ==================== -->
+  <section id="screen-loading" class="screen screen-loading">
+    <div class="loading-backdrop">
+      <img id="loading-track-img" src="./assets/images/track_usa.webp" alt="" />
+      <div class="loading-overlay"></div>
+    </div>
+    <div class="loading-content">
+      <span class="drawer-kicker" id="loading-country">ESTADOS UNIDOS</span>
+      <h2 id="loading-track-name">Miami Ocean Drive</h2>
+      <p id="loading-car-name">Camaro ZL1 Apex · S 760</p>
+      <div class="loading-bar-track">
+        <div class="loading-bar-fill" id="loading-bar-fill"></div>
+      </div>
+      <div class="loading-controls-tip">
+        <span><kbd>W/↑</kbd> Acelerar</span>
+        <span><kbd>S/↓</kbd> Frenar</span>
+        <span><kbd>A/D</kbd> Girar</span>
+        <span><kbd>ESPACIO</kbd> Derrape</span>
+        <span><kbd>SHIFT</kbd> Nitro</span>
+        <span><kbd>C</kbd> Cámara</span>
+        <span><kbd>R</kbd> Recuperar</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SCREEN 6: RACE HUD ==================== -->
+  <section id="screen-race" class="screen screen-race">
+    <div class="hud-top-left">
+      <div class="hud-pos-box">
+        <span class="hud-label">POS</span>
+        <span class="hud-pos-val" id="hud-position">1</span>
+        <span class="hud-pos-total" id="hud-pos-total">/ 6</span>
+      </div>
+      <div class="hud-info-stack">
+        <div class="hud-lap">VUELTA <strong id="hud-lap">1 / 3</strong></div>
+        <div class="hud-timer" id="hud-timer">00:00.00</div>
+        <div class="hud-best" id="hud-best-lap">MEJOR --:--.--</div>
+      </div>
+    </div>
+
+    <div class="hud-top-center">
+      <div id="hud-countdown" class="hud-countdown hidden">
+        <div class="countdown-lights">
+          <span class="light-dot" data-light="3"></span>
+          <span class="light-dot" data-light="2"></span>
+          <span class="light-dot" data-light="1"></span>
+          <span class="light-dot green" data-light="0"></span>
+        </div>
+        <div id="countdown-text" class="countdown-text">3</div>
+      </div>
+      <div id="hud-toast" class="hud-toast hidden">VUELTA FINAL</div>
+      <div id="hud-wrong-way" class="hud-wrong-way hidden">⚠ SENTIDO CONTRARIO</div>
+      <div id="hud-drift-badge" class="hud-drift-badge hidden">
+        <span class="drift-label">DRIFT</span>
+        <strong id="hud-drift-pts">+0</strong>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <canvas id="race-minimap" width="180" height="150"></canvas>
+      <div class="hud-minimap-label" id="hud-track-short">MIAMI</div>
+    </div>
+
+    <div class="hud-bottom-left">
+      <div class="hud-actions-row">
+        <button id="btn-hud-pause" class="hud-chip-btn" title="Pausa (ESC)">⏸ PAUSA</button>
+        <button id="btn-hud-cam" class="hud-chip-btn" title="Cambiar cámara (C)">🎥 <span id="hud-cam-name">PERSECUCIÓN</span></button>
+        <button id="btn-hud-rec" class="hud-chip-btn hud-rec-btn" title="Grabar video WebM de la carrera">● <span id="hud-rec-label">REC</span></button>
+        <button id="btn-hud-radio" class="hud-chip-btn" title="Siguiente estación de radio (M)">♪ <span id="hud-radio-name">Tokyo Phonk</span></button>
+      </div>
+      <div class="hud-keys-strip">
+        <span><kbd>WASD</kbd> Conducir</span>
+        <span><kbd>ESPACIO</kbd> Drift</span>
+        <span><kbd>SHIFT</kbd> Nitro</span>
+        <span><kbd>R</kbd> Recuperar</span>
+      </div>
+    </div>
+
+    <div class="hud-bottom-right">
+      <canvas id="race-cluster" width="290" height="205"></canvas>
+    </div>
+
+    <!-- Touch controls for mobile/tablet -->
+    <div class="touch-controls" id="touch-controls">
+      <div class="touch-left">
+        <button class="touch-btn" data-touch="left">◀</button>
+        <button class="touch-btn" data-touch="right">▶</button>
+      </div>
+      <div class="touch-right">
+        <button class="touch-btn touch-nitro" data-touch="nitro">NOS</button>
+        <button class="touch-btn touch-drift" data-touch="drift">DRF</button>
+        <button class="touch-btn touch-brake" data-touch="brake">FRN</button>
+        <button class="touch-btn touch-gas" data-touch="gas">GAS</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== MODAL: PAUSE ==================== -->
+  <div id="modal-pause" class="modal hidden" role="dialog" aria-modal="true" aria-label="Menú de pausa">
+    <div class="modal-card modal-sm">
+      <span class="drawer-kicker">CARRERA EN PAUSA</span>
+      <h2>PAUSA</h2>
+      <div class="modal-stack">
+        <button id="btn-pause-resume" class="btn btn-primary btn-block">REANUDAR</button>
+        <button id="btn-pause-restart" class="btn btn-secondary btn-block">REINICIAR CARRERA</button>
+        <button id="btn-pause-settings" class="btn btn-secondary btn-block">AUDIO Y CONTROLES</button>
+        <button id="btn-pause-tracks" class="btn btn-secondary btn-block">CAMBIAR PISTA</button>
+        <button id="btn-pause-garage" class="btn btn-ghost btn-block">SALIR AL GARAJE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: RESULTS ==================== -->
+  <div id="modal-results" class="modal hidden" role="dialog" aria-modal="true" aria-label="Resultados de carrera">
+    <div class="modal-card modal-lg">
+      <div class="results-header">
+        <div>
+          <span class="drawer-kicker" id="results-track-label">ESTADOS UNIDOS · MIAMI</span>
+          <h2 id="results-title">¡1º LUGAR — VICTORIA!</h2>
+        </div>
+        <div class="results-reward-total">
+          <span>RECOMPENSA</span>
+          <strong id="results-credits-earned">+$15,000</strong>
+        </div>
+      </div>
+
+      <div class="results-grid">
+        <div class="results-table-wrap">
+          <table class="results-table">
+            <thead>
+              <tr>
+                <th>POS</th>
+                <th>PILOTO / VEHÍCULO</th>
+                <th>TIEMPO</th>
+              </tr>
+            </thead>
+            <tbody id="results-tbody"></tbody>
+          </table>
+        </div>
+        <div class="results-summary-box" id="results-summary-box">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <div class="results-actions">
+        <button id="btn-download-video" class="btn btn-amber hidden">⬇ DESCARGAR VIDEO (.WEBM)</button>
+        <button id="btn-results-rematch" class="btn btn-primary">REVANCHA</button>
+        <button id="btn-results-customize" class="btn btn-secondary">MEJORAR AUTO</button>
+        <button id="btn-results-tracks" class="btn btn-secondary">OTRA PISTA</button>
+        <button id="btn-results-garage" class="btn btn-ghost">GARAJE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: TRAILER VIDEO ==================== -->
+  <div id="modal-trailer" class="modal hidden" role="dialog" aria-modal="true" aria-label="Tráiler Introductorio">
+    <div class="modal-card modal-video">
+      <div class="modal-header-row">
+        <div>
+          <span class="drawer-kicker">MULTIMEDIA IA · H.264 + AUDIO SINTETIZADO</span>
+          <h3>STREET RACERS (VERSION 1) — TRÁILER</h3>
+        </div>
+        <button id="btn-close-trailer" class="icon-btn">✕ CERRAR</button>
+      </div>
+      <video id="trailer-video" controls playsinline preload="metadata" poster="./assets/images/hero_cover.webp">
+        <source src="./assets/video/intro_trailer.mp4" type="video/mp4" />
+        Tu navegador no soporta video HTML5.
+      </video>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: SETTINGS ==================== -->
+  <div id="modal-settings" class="modal hidden" role="dialog" aria-modal="true" aria-label="Configuración de audio y controles">
+    <div class="modal-card modal-md">
+      <div class="modal-header-row">
+        <div>
+          <span class="drawer-kicker">PREFERENCIAS</span>
+          <h2>AUDIO Y CONTROLES</h2>
+        </div>
+        <button id="btn-close-settings" class="icon-btn">✕ CERRAR</button>
+      </div>
+
+      <div class="settings-section">
+        <label class="slider-row">
+          <span>Volumen Maestro</span>
+          <input type="range" id="set-master-vol" min="0" max="1" step="0.01" value="0.75" />
+          <strong id="val-master-vol">75%</strong>
+        </label>
+        <label class="slider-row">
+          <span>Motores y Efectos (SFX)</span>
+          <input type="range" id="set-sfx-vol" min="0" max="1" step="0.01" value="0.85" />
+          <strong id="val-sfx-vol">85%</strong>
+        </label>
+        <label class="slider-row">
+          <span>Radio / Música</span>
+          <input type="range" id="set-music-vol" min="0" max="1" step="0.01" value="0.45" />
+          <strong id="val-music-vol">45%</strong>
+        </label>
+        <div class="radio-picker-row">
+          <span>Estación de Radio</span>
+          <div class="radio-btns" id="settings-radio-btns">
+            <button class="chip-opt" data-station="0">Tokyo Phonk</button>
+            <button class="chip-opt" data-station="1">Miami Synth</button>
+            <button class="chip-opt" data-station="2">Euro Techno</button>
+            <button class="chip-opt" data-station="3">Apagado</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-section controls-ref">
+        <h3>Controles de Carrera</h3>
+        <div class="controls-grid">
+          <div><kbd>W</kbd> / <kbd>↑</kbd> Acelerar</div>
+          <div><kbd>S</kbd> / <kbd>↓</kbd> Frenar / Reversa</div>
+          <div><kbd>A/D</kbd> / <kbd>←/→</kbd> Dirección</div>
+          <div><kbd>ESPACIO</kbd> Freno de mano / Drift</div>
+          <div><kbd>SHIFT</kbd> / <kbd>N</kbd> Inyección Nitro</div>
+          <div><kbd>C</kbd> Cambiar Cámara</div>
+          <div><kbd>R</kbd> Recuperar a pista</div>
+          <div><kbd>M</kbd> Cambiar Radio</div>
+          <div><kbd>ESC</kbd> Pausa</div>
+        </div>
+      </div>
+
+      <div class="settings-sandbox-row">
+        <button id="btn-add-credits" class="btn btn-amber">+ $100,000 CRÉDITOS (SANDBOX)</button>
+        <button id="btn-reset-save" class="btn btn-ghost">Reiniciar Progreso</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

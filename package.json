@@ -1,0 +1,17 @@
+{
+  "name": "street-racers",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Street Racers (Version 1) - Juego de carreras 3D WebGL con 16 vehículos icónicos, personalización completa y 7 pistas internacionales",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}

@@ -45,11 +45,14 @@
       <button id="btn-mute-top" class="icon-btn" title="Silenciar / Activar audio" aria-label="Silenciar audio">
         <span id="mute-icon-label">SFX ON</span>
       </button>
-      <button id="btn-settings-top" class="icon-btn" title="Audio y controles" aria-label="Configuración">
+      <button id="btn-settings-top" class="icon-btn" title="Configuración de pantalla, gráficos y audio" aria-label="Configuración">
         AJUSTES
       </button>
     </div>
   </header>
+
+  <!-- Live FPS / Frame-Time Counter (enabled in Settings or ThinkPad T420 Performance Mode) -->
+  <div id="fps-counter" class="fps-counter hidden" aria-live="off">60 FPS</div>
 
   <!-- ==================== SCREEN 1: TITLE ==================== -->
   <section id="screen-title" class="screen screen-title active">
@@ -71,7 +74,7 @@
 
       <div class="title-secondary-actions">
         <button id="btn-watch-trailer" class="btn btn-ghost">▶ VER TRÁILER INTRO</button>
-        <button id="btn-open-settings" class="btn btn-ghost">AUDIO Y CONTROLES</button>
+        <button id="btn-open-settings" class="btn btn-ghost">⚙ CONFIGURACIÓN</button>
       </div>
     </div>
 
@@ -302,7 +305,7 @@
       <div class="modal-stack">
         <button id="btn-pause-resume" class="btn btn-primary btn-block">REANUDAR</button>
         <button id="btn-pause-restart" class="btn btn-secondary btn-block">REINICIAR CARRERA</button>
-        <button id="btn-pause-settings" class="btn btn-secondary btn-block">AUDIO Y CONTROLES</button>
+        <button id="btn-pause-settings" class="btn btn-secondary btn-block">CONFIGURACIÓN</button>
         <button id="btn-pause-tracks" class="btn btn-secondary btn-block">CAMBIAR PISTA</button>
         <button id="btn-pause-garage" class="btn btn-ghost btn-block">SALIR AL GARAJE</button>
       </div>
@@ -369,17 +372,160 @@
   </div>
 
   <!-- ==================== MODAL: SETTINGS ==================== -->
-  <div id="modal-settings" class="modal hidden" role="dialog" aria-modal="true" aria-label="Configuración de audio y controles">
-    <div class="modal-card modal-md">
+  <div id="modal-settings" class="modal hidden" role="dialog" aria-modal="true" aria-label="Configuración del juego">
+    <div class="modal-card modal-settings">
       <div class="modal-header-row">
         <div>
-          <span class="drawer-kicker">PREFERENCIAS</span>
-          <h2>AUDIO Y CONTROLES</h2>
+          <span class="drawer-kicker">PREFERENCIAS · ARCH LINUX &amp; THINKPAD T420</span>
+          <h2>CONFIGURACIÓN</h2>
         </div>
         <button id="btn-close-settings" class="icon-btn">✕ CERRAR</button>
       </div>
 
-      <div class="settings-section">
+      <div class="settings-tabs" role="tablist">
+        <button class="settings-tab" data-stab="display" role="tab">Pantalla</button>
+        <button class="settings-tab active" data-stab="graphics" role="tab">Gráficos y Rendimiento</button>
+        <button class="settings-tab" data-stab="audio" role="tab">Audio</button>
+        <button class="settings-tab" data-stab="gameplay" role="tab">Juego y Controles</button>
+      </div>
+
+      <!-- TAB: DISPLAY -->
+      <div id="stab-display" class="settings-panel">
+        <div class="settings-row-action">
+          <div>
+            <strong>Modo Pantalla Completa</strong>
+            <small>También puedes alternar en cualquier momento con <kbd>F11</kbd>.</small>
+          </div>
+          <button id="btn-toggle-fullscreen" class="btn btn-secondary">PANTALLA COMPLETA</button>
+        </div>
+
+        <div class="settings-group">
+          <span class="settings-label">Resolución de Ventana (Arch Linux GTK)</span>
+          <div class="chip-options" id="set-window-presets">
+            <button class="chip-opt" data-win="1024x576">1024×576 (T420 Rápido)</button>
+            <button class="chip-opt" data-win="1280x720">1280×720 (HD)</button>
+            <button class="chip-opt" data-win="1366x768">1366×768 (T420 Nativa)</button>
+            <button class="chip-opt" data-win="1600x900">1600×900 (T420 HD+)</button>
+            <button class="chip-opt" data-win="1920x1080">1920×1080 (FHD)</button>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <span class="settings-label">Escala de Interfaz</span>
+          <div class="chip-options" id="set-ui-scale">
+            <button class="chip-opt" data-scale="0.9">90%</button>
+            <button class="chip-opt" data-scale="1">100%</button>
+            <button class="chip-opt" data-scale="1.1">110%</button>
+          </div>
+        </div>
+
+        <label class="slider-row">
+          <span>Campo de Visión (FOV)</span>
+          <input type="range" id="set-fov" min="55" max="80" step="1" value="64" />
+          <strong id="val-fov">64°</strong>
+        </label>
+
+        <div class="settings-group">
+          <span class="settings-label">Unidad de Velocidad</span>
+          <div class="chip-options" id="set-speed-unit">
+            <button class="chip-opt" data-unit="kmh">KM/H</button>
+            <button class="chip-opt" data-unit="mph">MPH</button>
+          </div>
+        </div>
+
+        <div class="toggles-grid">
+          <label class="toggle-row">
+            <input type="checkbox" id="set-show-fps" />
+            <span>Mostrar Contador FPS</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="set-show-minimap" checked />
+            <span>Mostrar Minimapa</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- TAB: GRAPHICS & PERFORMANCE -->
+      <div id="stab-graphics" class="settings-panel active">
+        <div class="preset-grid" id="settings-preset-grid"></div>
+
+        <div class="settings-group">
+          <span class="settings-label">Escala de Renderizado 3D</span>
+          <div class="chip-options" id="set-render-scale">
+            <button class="chip-opt" data-rscale="0.5">50%</button>
+            <button class="chip-opt" data-rscale="0.65">65% (T420)</button>
+            <button class="chip-opt" data-rscale="0.85">85%</button>
+            <button class="chip-opt" data-rscale="1">100%</button>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <span class="settings-label">Límite de FPS</span>
+          <div class="chip-options" id="set-fps-cap">
+            <button class="chip-opt" data-fps="30">30 FPS</button>
+            <button class="chip-opt" data-fps="45">45 FPS</button>
+            <button class="chip-opt" data-fps="60">60 FPS</button>
+            <button class="chip-opt" data-fps="0">Sin límite</button>
+          </div>
+        </div>
+
+        <div class="settings-group-grid">
+          <div class="settings-group">
+            <span class="settings-label">Shaders / Iluminación</span>
+            <div class="chip-options" id="set-shader-quality">
+              <button class="chip-opt" data-shader="fast">Rápido (Lambert)</button>
+              <button class="chip-opt" data-shader="pbr">Calidad (PBR)</button>
+            </div>
+          </div>
+          <div class="settings-group">
+            <span class="settings-label">Densidad del Escenario</span>
+            <div class="chip-options" id="set-scenery-density">
+              <button class="chip-opt" data-density="low">Baja</button>
+              <button class="chip-opt" data-density="medium">Media</button>
+              <button class="chip-opt" data-density="high">Alta</button>
+            </div>
+          </div>
+          <div class="settings-group">
+            <span class="settings-label">Distancia de Dibujado</span>
+            <div class="chip-options" id="set-draw-distance">
+              <button class="chip-opt" data-dist="450">450m</button>
+              <button class="chip-opt" data-dist="650">650m</button>
+              <button class="chip-opt" data-dist="1400">1400m</button>
+              <button class="chip-opt" data-dist="2200">2200m</button>
+            </div>
+          </div>
+          <div class="settings-group">
+            <span class="settings-label">Partículas y Lluvia</span>
+            <div class="chip-options" id="set-particles">
+              <button class="chip-opt" data-particles="off">Apagado</button>
+              <button class="chip-opt" data-particles="low">Bajas</button>
+              <button class="chip-opt" data-particles="high">Altas</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="toggles-grid">
+          <label class="toggle-row">
+            <input type="checkbox" id="set-antialias" checked />
+            <span>Antialiasing</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="set-ui-blur" checked />
+            <span>Desenfoque UI (Blur)</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="set-speedlines" checked />
+            <span>Efecto Nitro (Speedlines)</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="set-cam-shake" checked />
+            <span>Vibración de Cámara</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- TAB: AUDIO -->
+      <div id="stab-audio" class="settings-panel">
         <label class="slider-row">
           <span>Volumen Maestro</span>
           <input type="range" id="set-master-vol" min="0" max="1" step="0.01" value="0.75" />
@@ -395,6 +541,10 @@
           <input type="range" id="set-music-vol" min="0" max="1" step="0.01" value="0.45" />
           <strong id="val-music-vol">45%</strong>
         </label>
+        <label class="toggle-row">
+          <input type="checkbox" id="set-audio-mute" />
+          <span>Silenciar Todo el Audio</span>
+        </label>
         <div class="radio-picker-row">
           <span>Estación de Radio</span>
           <div class="radio-btns" id="settings-radio-btns">
@@ -406,24 +556,57 @@
         </div>
       </div>
 
-      <div class="settings-section controls-ref">
-        <h3>Controles de Carrera</h3>
-        <div class="controls-grid">
-          <div><kbd>W</kbd> / <kbd>↑</kbd> Acelerar</div>
-          <div><kbd>S</kbd> / <kbd>↓</kbd> Frenar / Reversa</div>
-          <div><kbd>A/D</kbd> / <kbd>←/→</kbd> Dirección</div>
-          <div><kbd>ESPACIO</kbd> Freno de mano / Drift</div>
-          <div><kbd>SHIFT</kbd> / <kbd>N</kbd> Inyección Nitro</div>
-          <div><kbd>C</kbd> Cambiar Cámara</div>
-          <div><kbd>R</kbd> Recuperar a pista</div>
-          <div><kbd>M</kbd> Cambiar Radio</div>
-          <div><kbd>ESC</kbd> Pausa</div>
+      <!-- TAB: GAMEPLAY & CONTROLS -->
+      <div id="stab-gameplay" class="settings-panel">
+        <div class="settings-group">
+          <span class="settings-label">Cámara Predeterminada</span>
+          <div class="chip-options" id="set-default-cam">
+            <button class="chip-opt" data-defcam="0">Persecución</button>
+            <button class="chip-opt" data-defcam="1">Acción</button>
+            <button class="chip-opt" data-defcam="2">Capó</button>
+            <button class="chip-opt" data-defcam="3">Cinemática</button>
+          </div>
         </div>
-      </div>
 
-      <div class="settings-sandbox-row">
-        <button id="btn-add-credits" class="btn btn-amber">+ $100,000 CRÉDITOS (SANDBOX)</button>
-        <button id="btn-reset-save" class="btn btn-ghost">Reiniciar Progreso</button>
+        <label class="slider-row">
+          <span>Sensibilidad de Dirección</span>
+          <input type="range" id="set-steer-sens" min="0.6" max="1.4" step="0.05" value="1.0" />
+          <strong id="val-steer-sens">100%</strong>
+        </label>
+
+        <div class="settings-group">
+          <span class="settings-label">Controles Táctiles en Pantalla</span>
+          <div class="chip-options" id="set-touch-mode">
+            <button class="chip-opt" data-touchmode="auto">Automático</button>
+            <button class="chip-opt" data-touchmode="always">Mostrar Siempre</button>
+            <button class="chip-opt" data-touchmode="off">Ocultar</button>
+          </div>
+        </div>
+
+        <div class="settings-section controls-ref">
+          <h3>Controles de Carrera</h3>
+          <div class="controls-grid">
+            <div><kbd>W</kbd> / <kbd>↑</kbd> Acelerar</div>
+            <div><kbd>S</kbd> / <kbd>↓</kbd> Frenar / Reversa</div>
+            <div><kbd>A/D</kbd> / <kbd>←/→</kbd> Dirección</div>
+            <div><kbd>ESPACIO</kbd> Freno / Drift</div>
+            <div><kbd>SHIFT</kbd> / <kbd>N</kbd> Nitro (NOS)</div>
+            <div><kbd>C</kbd> Cambiar Cámara</div>
+            <div><kbd>R</kbd> Recuperar a pista</div>
+            <div><kbd>M</kbd> Cambiar Radio</div>
+            <div><kbd>F11</kbd> Pantalla Completa</div>
+            <div><kbd>ESC</kbd> Pausa</div>
+            <div><kbd>Ctrl+Q</kbd> Salir (Arch)</div>
+          </div>
+        </div>
+
+        <div class="settings-sandbox-row">
+          <button id="btn-add-credits" class="btn btn-amber">+ $100,000 CRÉDITOS</button>
+          <div class="settings-reset-pair">
+            <button id="btn-reset-settings" class="btn btn-secondary">Restaurar Ajustes</button>
+            <button id="btn-reset-save" class="btn btn-ghost">Reiniciar Progreso</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>

@@ -47,6 +47,18 @@ class ArchRuntimeTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             parser.parse_args(["--car", "not_a_real_car"])
 
+        perf_args = parser.parse_args(["--performance", "--window-size", "1366x768"])
+        self.assertTrue(perf_args.performance)
+        self.assertEqual(perf_args.window_size, (1366, 768))
+        self.assertIn("perf=performance", build_launch_url("http://127.0.0.1:1234", perf_args))
+
+        ultra_args = parser.parse_args(["--ultra-low"])
+        self.assertTrue(ultra_args.ultra_low)
+        self.assertIn("perf=ultra_low", build_launch_url("http://127.0.0.1:1234", ultra_args))
+
+        with self.assertRaises(SystemExit):
+            parser.parse_args(["--window-size", "badsize"])
+
     def test_xdg_storage_helpers_and_reset(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             data_home = Path(tmp) / "data"
@@ -117,6 +129,8 @@ class ArchRuntimeTests(unittest.TestCase):
         self.assertIn("Exec=street-racers", desktop)
         self.assertIn("Icon=street-racers", desktop)
         self.assertIn("StartupWMClass=street-racers", desktop)
+        self.assertIn("[Desktop Action Performance]", desktop)
+        self.assertIn("Exec=street-racers --performance", desktop)
 
         svg_path = REPO_ROOT / "assets" / "street-racers.svg"
         tree = ET.parse(svg_path)

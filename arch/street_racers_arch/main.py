@@ -12,12 +12,28 @@ from .server import LocalAssetServer, find_icon_path, find_web_root
 from .storage import reset_saved_data
 
 
+def parse_window_size(value: str) -> tuple[int, int]:
+    parts = value.lower().split("x")
+    if len(parts) != 2:
+        raise argparse.ArgumentTypeError("Usa el formato ANCHOxALTO, ej: 1366x768")
+    try:
+        w, h = int(parts[0]), int(parts[1])
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Ancho y alto deben ser números enteros") from exc
+    if w < 640 or h < 400 or w > 3840 or h > 2160:
+        raise argparse.ArgumentTypeError("Resolución fuera de rango (640x400 a 3840x2160)")
+    return w, h
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="street-racers",
         description=f"{APP_TITLE} — Edición nativa para Arch Linux (GTK3 + WebKit2GTK).",
     )
     parser.add_argument("-f", "--fullscreen", action="store_true", help="Iniciar en pantalla completa (F11).")
+    parser.add_argument("--performance", action="store_true", help="Activar Modo Rendimiento optimizado para ThinkPad T420 / Intel HD 3000.")
+    parser.add_argument("--ultra-low", action="store_true", help="Activar Modo Ultra Bajo (50%% escala, 30 FPS máx.).")
+    parser.add_argument("--window-size", type=parse_window_size, default=(1280, 720), help="Tamaño inicial de ventana ANCHOxALTO (ej: 1366x768).")
     parser.add_argument("--car", choices=CAR_IDS, help="Vehículo inicial al abrir el juego.")
     parser.add_argument("--track", choices=TRACK_IDS, help="Pista inicial seleccionada.")
     parser.add_argument("--quick-race", action="store_true", help="Entrar directo a carrera al abrir.")
@@ -37,6 +53,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def build_launch_url(base_url: str, args: argparse.Namespace) -> str:
     params: dict[str, str] = {"arch": "1"}
+    if getattr(args, "ultra_low", False):
+        params["perf"] = "ultra_low"
+    elif getattr(args, "performance", False):
+        params["perf"] = "performance"
     if args.car:
         params["car"] = args.car
     if args.track:
@@ -71,6 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     icon_path = find_icon_path()
+    win_w, win_h = args.window_size
 
     with LocalAssetServer(web_root) as srv:
         url = build_launch_url(srv.base_url, args)
@@ -81,6 +102,8 @@ def main(argv: list[str] | None = None) -> int:
             return launch_gtk_window(
                 url,
                 icon_path=icon_path,
+                width=win_w,
+                height=win_h,
                 fullscreen=args.fullscreen,
                 devtools=args.devtools,
                 smoke_test_ms=args.smoke_test_ms,

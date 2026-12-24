@@ -16,6 +16,121 @@ function defaultCarConfig(carDef) {
   };
 }
 
+export const GRAPHICS_PRESETS = {
+  ultra_low: {
+    id: 'ultra_low',
+    label: 'Ultra Bajo',
+    tag: 'T420 Máx. FPS',
+    desc: 'Resolución interna 50%, 30 FPS, shaders rápidos y sin blur/partículas.',
+    values: {
+      graphicsPreset: 'ultra_low',
+      renderScale: 0.5,
+      fpsCap: 30,
+      shaderQuality: 'fast',
+      sceneryDensity: 'low',
+      drawDistance: 450,
+      particles: 'off',
+      antialias: false,
+      uiBlur: false,
+      speedLines: false,
+      cameraShake: false,
+      showFps: true,
+    },
+  },
+  performance: {
+    id: 'performance',
+    label: 'Modo Rendimiento',
+    tag: 'ThinkPad T420',
+    desc: 'Ajustado para Intel HD 3000: 65%, shaders Lambert, 45 FPS y baja densidad.',
+    values: {
+      graphicsPreset: 'performance',
+      renderScale: 0.65,
+      fpsCap: 45,
+      shaderQuality: 'fast',
+      sceneryDensity: 'low',
+      drawDistance: 650,
+      particles: 'low',
+      antialias: false,
+      uiBlur: false,
+      speedLines: false,
+      cameraShake: true,
+      showFps: true,
+    },
+  },
+  balanced: {
+    id: 'balanced',
+    label: 'Equilibrado',
+    tag: 'Estándar',
+    desc: 'Buena calidad PBR a escala 85%, antialiasing y 60 FPS fluidos.',
+    values: {
+      graphicsPreset: 'balanced',
+      renderScale: 0.85,
+      fpsCap: 60,
+      shaderQuality: 'pbr',
+      sceneryDensity: 'medium',
+      drawDistance: 1400,
+      particles: 'low',
+      antialias: true,
+      uiBlur: true,
+      speedLines: true,
+      cameraShake: true,
+      showFps: false,
+    },
+  },
+  high: {
+    id: 'high',
+    label: 'Calidad Alta',
+    tag: 'GPU Dedicada',
+    desc: 'Escala 100%, iluminación PBR completa, escenario denso y lluvia/humo al máximo.',
+    values: {
+      graphicsPreset: 'high',
+      renderScale: 1.0,
+      fpsCap: 60,
+      shaderQuality: 'pbr',
+      sceneryDensity: 'high',
+      drawDistance: 2200,
+      particles: 'high',
+      antialias: true,
+      uiBlur: true,
+      speedLines: true,
+      cameraShake: true,
+      showFps: false,
+    },
+  },
+};
+
+export const DEFAULT_SETTINGS = {
+  // Audio
+  masterVol: 0.75,
+  sfxVol: 0.85,
+  musicVol: 0.45,
+  radioStation: 0,
+  muted: false,
+  // Pantalla
+  windowPreset: '1280x720',
+  uiScale: 1.0,
+  fov: 64,
+  speedUnit: 'kmh', // kmh | mph
+  showFps: false,
+  showMinimap: true,
+  // Gráficos y Rendimiento
+  graphicsPreset: 'balanced',
+  renderScale: 0.85,
+  fpsCap: 60, // 0 = unlimited, 30, 45, 60
+  shaderQuality: 'pbr', // fast | pbr
+  sceneryDensity: 'medium', // low | medium | high
+  drawDistance: 1400,
+  particles: 'low', // off | low | high
+  antialias: true,
+  uiBlur: true,
+  speedLines: true,
+  cameraShake: true,
+  // Juego y Controles
+  defaultCamera: 0, // 0..3
+  steerSensitivity: 1.0, // 0.6..1.4
+  touchMode: 'auto', // auto | always | off
+};
+
 function createInitialState() {
   return {
     credits: 100000,
@@ -29,13 +144,7 @@ function createInitialState() {
     wins: 0,
     racesPlayed: 0,
     bestLaps: {}, // trackId -> seconds
-    settings: {
-      masterVol: 0.75,
-      sfxVol: 0.85,
-      musicVol: 0.45,
-      radioStation: 0,
-      muted: false,
-    },
+    settings: { ...DEFAULT_SETTINGS },
     cars: {},
   };
 }
@@ -142,6 +251,20 @@ export function addCredits(amount) {
 export function updateSettings(patch) {
   state.settings = { ...state.settings, ...patch };
   persist();
+}
+
+export function applyGraphicsPreset(presetId) {
+  const preset = GRAPHICS_PRESETS[presetId];
+  if (!preset) return state.settings;
+  state.settings = { ...state.settings, ...preset.values };
+  persist();
+  return state.settings;
+}
+
+export function resetSettingsOnly() {
+  state.settings = { ...DEFAULT_SETTINGS };
+  persist();
+  return state.settings;
 }
 
 export function recordRaceResult({ trackId, position, bestLapSec, creditsEarned }) {

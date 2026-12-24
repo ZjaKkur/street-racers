@@ -13,3 +13,14 @@ Categories=Game;SportsGame;ArcadeGame;
 Keywords=racing;carreras;cars;autos;jdm;muscle;ferrari;lamborghini;bmw;audi;street;
 StartupNotify=true
 StartupWMClass=street-racers
+Actions=Performance;Fullscreen;
+
+[Desktop Action Performance]
+Name=Performance Mode (ThinkPad T420)
+Name[es]=Modo Rendimiento (ThinkPad T420)
+Exec=street-racers --performance
+
+[Desktop Action Fullscreen]
+Name=Start Fullscreen
+Name[es]=Iniciar en Pantalla Completa
+Exec=street-racers --fullscreen

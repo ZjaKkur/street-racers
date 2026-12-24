@@ -7,7 +7,7 @@ import {
   subscribeState,
   setSelectedCar,
   setSelectedTrack,
-  addCredits,
+  applyGraphicsPreset,
   updateSettings,
   recordRaceResult,
   resetSave,
@@ -18,17 +18,38 @@ import { RaceEngine } from './engine/raceEngine.js';
 import { createGarageUI } from './ui/garageUI.js';
 import { createCustomizeUI } from './ui/customizeUI.js';
 import { createTrackUI, formatTime } from './ui/trackUI.js';
+import { createSettingsUI } from './ui/settingsUI.js';
 import { HudUI } from './ui/hudUI.js';
 
 // ============ SHARED WEBGL RENDERER ============
 const container = document.getElementById('webgl-container');
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-container.appendChild(renderer.domElement);
+let renderer = null;
+const fpsCounterEl = document.getElementById('fps-counter');
+
+function createOrReplaceRenderer(antialias = true) {
+  if (renderer) {
+    renderer.dispose();
+    if (renderer.domElement && renderer.domElement.parentNode) {
+      renderer.domElement.parentNode.removeChild(renderer.domElement);
+    }
+  }
+  const s = getState().settings;
+  renderer = new THREE.WebGLRenderer({
+    antialias: !!antialias,
+    powerPreference: 'high-performance',
+    preserveDrawingBuffer: false,
+  });
+  const baseDpr = Math.min(window.devicePixelRatio || 1, 2);
+  const scale = Math.max(0.4, Math.min(1.0, Number(s.renderScale) || 0.85));
+  renderer.setPixelRatio(Math.max(0.5, baseDpr * scale));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.toneMapping = s.shaderQuality === 'fast' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  container.appendChild(renderer.domElement);
+}
+
+createOrReplaceRenderer(getState().settings.antialias !== false);
 
 // ============ SCENES & UI ============
 const garageScene = new GarageScene(renderer.domElement);
@@ -168,6 +189,7 @@ function navigateTo(screenName) {
   });
 
   topBar.classList.toggle('race-hidden', screenName === 'race' || screenName === 'loading');
+  document.body.classList.toggle('in-race', screenName === 'race');
   document.querySelectorAll('.nav-tab').forEach((t) => {
     t.classList.toggle('active', t.dataset.nav === screenName);
   });
@@ -216,6 +238,7 @@ function launchRace() {
       laps: st.raceSetup.laps,
       difficulty: st.raceSetup.difficulty,
       mode: st.raceSetup.mode,
+      settings: st.settings,
     });
     hudUI.setTrackShortName(tr.shortName);
     hudUI.setCameraName(raceEngine.getCameraModeName());
@@ -309,27 +332,69 @@ function closeTrailer() {
   audioEngine.setRadioPaused(false);
 }
 
-const settingsModal = document.getElementById('modal-settings');
-function syncSettingsUI() {
+// Native Arch Linux GTK3 Window Bridge (with browser Fullscreen API fallback)
+function sendArchWindowCommand(payload) {
+  const handler = window.webkit?.messageHandlers?.archWindow;
+  if (handler && typeof handler.postMessage === 'function') {
+    handler.postMessage(payload);
+    return;
+  }
+  if (payload.type === 'toggleFullscreen') {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }
+}
+
+function applyRuntimeSettings({ recreateRenderer = false, rebuildCars = false } = {}) {
   const s = getState().settings;
-  document.getElementById('set-master-vol').value = s.masterVol;
-  document.getElementById('val-master-vol').textContent = `${Math.round(s.masterVol * 100)}%`;
-  document.getElementById('set-sfx-vol').value = s.sfxVol;
-  document.getElementById('val-sfx-vol').textContent = `${Math.round(s.sfxVol * 100)}%`;
-  document.getElementById('set-music-vol').value = s.musicVol;
-  document.getElementById('val-music-vol').textContent = `${Math.round(s.musicVol * 100)}%`;
-  document.querySelectorAll('#settings-radio-btns .chip-opt').forEach((b) => {
-    b.classList.toggle('active', Number(b.dataset.station) === s.radioStation);
-  });
+  if (recreateRenderer) {
+    createOrReplaceRenderer(s.antialias !== false);
+  } else {
+    const baseDpr = Math.min(window.devicePixelRatio || 1, 2);
+    const scale = Math.max(0.4, Math.min(1.0, Number(s.renderScale) || 0.85));
+    renderer.setPixelRatio(Math.max(0.5, baseDpr * scale));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = s.shaderQuality === 'fast' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  }
+
+  document.body.classList.toggle('perf-no-blur', !s.uiBlur);
+  document.body.classList.toggle('touch-always', s.touchMode === 'always');
+  document.body.classList.toggle('touch-off', s.touchMode === 'off');
+  document.documentElement.style.setProperty('--ui-scale', String(s.uiScale || 1));
+  fpsCounterEl.classList.toggle('hidden', !s.showFps);
+
+  if (rebuildCars) {
+    const car = getCarById(getState().selectedCarId);
+    garageScene.showCar(car, getCarConfig(car.id), s.shaderQuality === 'fast');
+  }
+  raceEngine.applySettings(s);
 }
 
-function openSettings() {
-  syncSettingsUI();
-  settingsModal.classList.remove('hidden');
+const settingsUI = createSettingsUI({
+  onApplyRuntime: (opts) => applyRuntimeSettings(opts),
+  onWindowCommand: (cmd) => sendArchWindowCommand(cmd),
+  onCycleRadioSync: (name) => hudUI.setRadioName(name),
+  onAddSandboxCredits: () => {
+    if (activeScreen === 'customize') customizeUI.refresh();
+  },
+  onResetAllData: () => {
+    applyRuntimeSettings({ recreateRenderer: true, rebuildCars: true });
+    syncTopBar();
+    if (activeScreen === 'garage') garageUI.refresh();
+    if (activeScreen === 'customize') customizeUI.refresh();
+    if (activeScreen === 'tracks') trackUI.refresh();
+  },
+});
+
+function syncSettingsUI() {
+  settingsUI.sync();
 }
 
-function closeSettings() {
-  settingsModal.classList.add('hidden');
+function openSettings(tab = 'graphics') {
+  settingsUI.open(tab);
 }
 
 // Bind all button events
@@ -345,9 +410,8 @@ document.getElementById('btn-quick-race').addEventListener('click', () => launch
 document.getElementById('btn-open-tracks').addEventListener('click', () => navigateTo('tracks'));
 document.getElementById('btn-watch-trailer').addEventListener('click', () => openTrailer());
 document.getElementById('btn-close-trailer').addEventListener('click', () => closeTrailer());
-document.getElementById('btn-open-settings').addEventListener('click', () => openSettings());
-document.getElementById('btn-settings-top').addEventListener('click', () => openSettings());
-document.getElementById('btn-close-settings').addEventListener('click', () => closeSettings());
+document.getElementById('btn-open-settings').addEventListener('click', () => openSettings('graphics'));
+document.getElementById('btn-settings-top').addEventListener('click', () => openSettings('graphics'));
 
 document.getElementById('btn-mute-top').addEventListener('click', () => {
   audioEngine.ensureContext();
@@ -375,7 +439,7 @@ document.getElementById('btn-pause-restart').addEventListener('click', () => {
   document.getElementById('modal-pause').classList.add('hidden');
   launchRace();
 });
-document.getElementById('btn-pause-settings').addEventListener('click', () => openSettings());
+document.getElementById('btn-pause-settings').addEventListener('click', () => openSettings('graphics'));
 document.getElementById('btn-pause-tracks').addEventListener('click', () => navigateTo('tracks'));
 document.getElementById('btn-pause-garage').addEventListener('click', () => navigateTo('garage'));
 
@@ -394,44 +458,6 @@ document.getElementById('btn-results-rematch').addEventListener('click', () => {
 document.getElementById('btn-results-customize').addEventListener('click', () => navigateTo('customize'));
 document.getElementById('btn-results-tracks').addEventListener('click', () => navigateTo('tracks'));
 document.getElementById('btn-results-garage').addEventListener('click', () => navigateTo('garage'));
-
-// Settings controls
-['master', 'sfx', 'music'].forEach((kind) => {
-  const inp = document.getElementById(`set-${kind}-vol`);
-  inp.addEventListener('input', () => {
-    const val = Number(inp.value);
-    const key = kind === 'master' ? 'masterVol' : kind === 'sfx' ? 'sfxVol' : 'musicVol';
-    updateSettings({ [key]: val });
-    audioEngine.applySettings(getState().settings);
-    document.getElementById(`val-${kind}-vol`).textContent = `${Math.round(val * 100)}%`;
-  });
-});
-
-document.querySelectorAll('#settings-radio-btns .chip-opt').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const id = Number(btn.dataset.station);
-    updateSettings({ radioStation: id });
-    audioEngine.applySettings(getState().settings);
-    hudUI.setRadioName(RADIO_STATIONS[id]?.name || 'Off');
-    syncSettingsUI();
-  });
-});
-
-document.getElementById('btn-add-credits').addEventListener('click', () => {
-  audioEngine.playUpgradeChime();
-  addCredits(100000);
-  if (activeScreen === 'customize') customizeUI.refresh();
-});
-
-document.getElementById('btn-reset-save').addEventListener('click', () => {
-  resetSave();
-  audioEngine.applySettings(getState().settings);
-  syncSettingsUI();
-  syncTopBar();
-  if (activeScreen === 'garage') garageUI.refresh();
-  if (activeScreen === 'customize') customizeUI.refresh();
-  if (activeScreen === 'tracks') trackUI.refresh();
-});
 
 // Touch controls
 document.querySelectorAll('[data-touch]').forEach((btn) => {
@@ -458,6 +484,9 @@ const launchParams = new URLSearchParams(window.location.search);
 if (launchParams.get('reset') === '1') {
   resetSave();
 }
+if (launchParams.get('perf')) {
+  applyGraphicsPreset(launchParams.get('perf'));
+}
 if (launchParams.get('car')) {
   setSelectedCar(launchParams.get('car'));
 }
@@ -473,30 +502,47 @@ if (launchParams.get('arch') !== '1') {
   window.addEventListener('keydown', (e) => {
     if (e.code === 'F11') {
       e.preventDefault();
-      if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen?.().catch(() => {});
-      } else {
-        document.exitFullscreen?.().catch(() => {});
-      }
+      sendArchWindowCommand({ type: 'toggleFullscreen' });
     }
   });
 }
 
-// Initialize audio settings & initial 3D showroom car
+// Initialize audio, graphics settings & initial 3D showroom car
 audioEngine.applySettings(getState().settings);
-const initCar = getCarById(getState().selectedCarId);
-garageScene.showCar(initCar, getCarConfig(initCar.id));
+applyRuntimeSettings({ recreateRenderer: false, rebuildCars: true });
 syncTopBar();
 if (launchParams.get('quickrace') === '1') {
   launchRace();
 }
 
-// ============ MAIN ANIMATION LOOP ============
+// ============ MAIN ANIMATION LOOP (WITH FPS CAP & LIVE FPS COUNTER) ============
 let lastTime = performance.now();
+let fpsAccMs = 0;
+let fpsFrames = 0;
+
 function animate(now) {
   requestAnimationFrame(animate);
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  const s = getState().settings;
+  const elapsedMs = now - lastTime;
+
+  if (s.fpsCap > 0 && elapsedMs < 1000 / s.fpsCap - 1) {
+    return;
+  }
+
+  const dt = Math.min(0.05, elapsedMs / 1000);
   lastTime = now;
+
+  if (s.showFps) {
+    fpsAccMs += elapsedMs;
+    fpsFrames += 1;
+    if (fpsAccMs >= 450) {
+      const avgFps = Math.round((fpsFrames * 1000) / fpsAccMs);
+      const avgMs = (fpsAccMs / fpsFrames).toFixed(1);
+      fpsCounterEl.textContent = `${avgFps} FPS · ${avgMs} ms`;
+      fpsAccMs = 0;
+      fpsFrames = 0;
+    }
+  }
 
   if (activeScreen === 'race') {
     raceEngine.update(dt);

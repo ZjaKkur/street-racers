@@ -77,7 +77,28 @@ const getCarbonTex = () => (sharedCarbonTex ||= createCarbonTexture());
 const getShadowTex = () => (sharedShadowTex ||= createShadowTexture());
 const getGlowTex = () => (sharedGlowTex ||= createSoftGlowTexture());
 
+let activeFastShaders = false;
+
 function makeMat(color, props = {}) {
+  if (activeFastShaders && !props.emissive) {
+    return new THREE.MeshLambertMaterial({
+      color,
+      transparent: props.transparent,
+      opacity: props.opacity,
+      side: props.side,
+      map: props.map,
+    });
+  }
+  if (activeFastShaders && props.emissive) {
+    return new THREE.MeshLambertMaterial({
+      color,
+      emissive: props.emissive,
+      emissiveIntensity: props.emissiveIntensity,
+      transparent: props.transparent,
+      opacity: props.opacity,
+      side: props.side,
+    });
+  }
   return new THREE.MeshStandardMaterial({ color, ...props });
 }
 
@@ -183,8 +204,8 @@ function buildLowerChassis(carDef, bodyMat) {
     bevelEnabled: true,
     bevelThickness: bevel,
     bevelSize: bevel * 0.55,
-    bevelSegments: 3,
-    curveSegments: 16,
+    bevelSegments: activeFastShaders ? 1 : 3,
+    curveSegments: activeFastShaders ? 8 : 16,
   });
   geom.translate(0, 0, -innerW / 2);
   // Map shape +x -> +Z (forward), extrude depth -> X (width)
@@ -300,22 +321,24 @@ function buildWheel(radius, width, rimStyle, rimColor, caliperColor, isLeft) {
   const calMat = makeMat(caliperColor, { roughness: 0.26, metalness: 0.45 });
   const sideSign = isLeft ? 1 : -1;
 
+  const segMain = activeFastShaders ? 12 : 24;
+  const segSub = activeFastShaders ? 10 : 18;
   // Tire cylinder
-  addCyl(wheelGroup, radius, radius, width, 24, 0, 0, 0, tireMat, 0, 0, Math.PI / 2);
+  addCyl(wheelGroup, radius, radius, width, segMain, 0, 0, 0, tireMat, 0, 0, Math.PI / 2);
 
   // Outer polished rim lip ring
   const rimR = radius * 0.72;
-  const lipGeom = new THREE.TorusGeometry(rimR, rimStyle === 'deepdish' ? 0.036 : 0.024, 8, 24);
+  const lipGeom = new THREE.TorusGeometry(rimR, rimStyle === 'deepdish' ? 0.036 : 0.024, activeFastShaders ? 6 : 8, segMain);
   lipGeom.rotateY(Math.PI / 2);
   const lip = new THREE.Mesh(lipGeom, rimMat);
   lip.position.x = sideSign * (width * 0.46);
   wheelGroup.add(lip);
 
   // Dark inner barrel recessed well behind spokes and brake rotor
-  addCyl(wheelGroup, rimR * 0.96, rimR * 0.96, width * 0.56, 20, -sideSign * 0.04, 0, 0, makeMat('#0d0f13', { roughness: 0.6 }), 0, 0, Math.PI / 2);
+  addCyl(wheelGroup, rimR * 0.96, rimR * 0.96, width * 0.56, segSub, -sideSign * 0.04, 0, 0, makeMat('#0d0f13', { roughness: 0.6 }), 0, 0, Math.PI / 2);
 
   // Metallic brake rotor
-  addCyl(wheelGroup, rimR * 0.74, rimR * 0.74, 0.04, 18, sideSign * (width * 0.28), 0, 0, discMat, 0, 0, Math.PI / 2);
+  addCyl(wheelGroup, rimR * 0.74, rimR * 0.74, 0.04, segSub, sideSign * (width * 0.28), 0, 0, discMat, 0, 0, Math.PI / 2);
   // Colored brake caliper
   addBox(wheelGroup, 0.075, rimR * 0.58, 0.14, sideSign * (width * 0.34), 0.02, -rimR * 0.42, calMat);
 
@@ -776,7 +799,10 @@ function buildExhaustsAndNitro(group, carDef, config, lowerInfo) {
   return nitroFlames;
 }
 
-export function buildCarMesh(carDef, carConfig) {
+export function buildCarMesh(carDef, carConfig, opts = {}) {
+  const prevFast = activeFastShaders;
+  activeFastShaders = !!opts.fastShaders;
+  try {
   const config = { ...carDef.defaults, ...(carConfig || {}) };
   const finish = getFinish(config.finish);
   const tint = getTint(config.tint);
@@ -784,14 +810,12 @@ export function buildCarMesh(carDef, carConfig) {
   const root = new THREE.Group();
   root.name = `car_${carDef.id}`;
 
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: config.color,
+  const bodyMat = makeMat(config.color, {
     metalness: finish.metalness,
     roughness: finish.roughness,
   });
-  const carbonMat = new THREE.MeshStandardMaterial({ map: getCarbonTex(), roughness: 0.36, metalness: 0.45 });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: tint.hex,
+  const carbonMat = makeMat('#ffffff', { map: getCarbonTex(), roughness: 0.36, metalness: 0.45 });
+  const glassMat = makeMat(tint.hex, {
     metalness: 0.86,
     roughness: 0.10,
     transparent: true,
@@ -958,4 +982,7 @@ export function buildCarMesh(carDef, carConfig) {
     updateFX,
     dispose,
   };
+  } finally {
+    activeFastShaders = prevFast;
+  }
 }

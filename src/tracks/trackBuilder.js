@@ -1,17 +1,20 @@
 import * as THREE from 'three';
 
-function createAsphaltTexture(asphaltHex, wet = false) {
+function createAsphaltTexture(asphaltHex, wet = false, low = false) {
+  const sz = low ? 256 : 512;
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
+  c.width = sz;
+  c.height = sz;
   const ctx = c.getContext('2d');
   ctx.fillStyle = asphaltHex;
-  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillRect(0, 0, sz, sz);
+  const scale = sz / 512;
 
   // Subtle mineral grain
-  for (let i = 0; i < 6500; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
+  const dots = low ? 1400 : 6500;
+  for (let i = 0; i < dots; i++) {
+    const x = Math.random() * sz;
+    const y = Math.random() * sz;
     const v = wet ? 20 + Math.random() * 48 : 38 + Math.random() * 52;
     ctx.fillStyle = `rgba(${v},${v},${v + (wet ? 8 : 0)},0.22)`;
     ctx.fillRect(x, y, 2, 2);
@@ -19,33 +22,33 @@ function createAsphaltTexture(asphaltHex, wet = false) {
 
   // Subtle tire rubber racing grooves
   ctx.fillStyle = wet ? 'rgba(0,0,0,0.22)' : 'rgba(10,12,16,0.16)';
-  ctx.fillRect(105, 0, 68, 512);
-  ctx.fillRect(339, 0, 68, 512);
+  ctx.fillRect(105 * scale, 0, 68 * scale, sz);
+  ctx.fillRect(339 * scale, 0, 68 * scale, sz);
 
   // Wet sheen longitudinal streak
   if (wet) {
-    const g = ctx.createLinearGradient(0, 0, 512, 0);
+    const g = ctx.createLinearGradient(0, 0, sz, 0);
     g.addColorStop(0, 'rgba(120,170,255,0)');
     g.addColorStop(0.5, 'rgba(160,205,255,0.08)');
     g.addColorStop(1, 'rgba(120,170,255,0)');
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillRect(0, 0, sz, sz);
   }
 
   // Crisp outer white edge lines
   ctx.fillStyle = 'rgba(240,244,248,0.88)';
-  ctx.fillRect(16, 0, 12, 512);
-  ctx.fillRect(484, 0, 12, 512);
+  ctx.fillRect(16 * scale, 0, 12 * scale, sz);
+  ctx.fillRect(484 * scale, 0, 12 * scale, sz);
 
   // Center dashed line
   ctx.fillStyle = wet ? 'rgba(255,210,85,0.78)' : 'rgba(240,244,248,0.72)';
-  ctx.fillRect(251, 40, 10, 160);
-  ctx.fillRect(251, 296, 10, 160);
+  ctx.fillRect(251 * scale, 40 * scale, 10 * scale, 160 * scale);
+  ctx.fillRect(251 * scale, 296 * scale, 10 * scale, 160 * scale);
 
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
+  tex.anisotropy = low ? 1 : 4;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -88,7 +91,7 @@ function createCheckeredTexture() {
   return tex;
 }
 
-function createSkyDome(topHex, bottomHex, isNight = false) {
+function createSkyDome(topHex, bottomHex, isNight = false, low = false) {
   const c = document.createElement('canvas');
   c.width = 32;
   c.height = 256;
@@ -102,14 +105,14 @@ function createSkyDome(topHex, bottomHex, isNight = false) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false });
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(1400, 24, 16), mat);
-  if (isNight) {
-    // Add subtle crisp stars
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(1, low ? 14 : 24, low ? 10 : 16), mat);
+  if (isNight && !low) {
+    // Add subtle crisp stars on normalized unit sphere (scales with dome!)
     const pts = [];
     for (let i = 0; i < 420; i++) {
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.random() * Math.PI * 0.44;
-      const r = 1320;
+      const r = 0.94;
       pts.push(r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(theta));
     }
     const sg = new THREE.BufferGeometry();
@@ -394,13 +397,18 @@ function scatterPropsAlongTrack(group, samples, halfW, opts) {
   builder(group, chosen, dummy);
 }
 
-function buildScenery(group, trackDef, samples, halfW) {
+function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
   const { theme } = trackDef;
   const sc = theme.scenery;
   const animated = [];
+  const density = graphics.sceneryDensity || 'medium';
+  const propMul = density === 'low' ? 0.35 : density === 'medium' ? 0.65 : 1.0;
+  const fastShaders = graphics.shaderQuality === 'fast';
 
   // Ground plane
-  const groundMat = new THREE.MeshStandardMaterial({ color: theme.groundColor, roughness: 0.94, metalness: 0.04 });
+  const groundMat = fastShaders
+    ? new THREE.MeshLambertMaterial({ color: theme.groundColor })
+    : new THREE.MeshStandardMaterial({ color: theme.groundColor, roughness: 0.94, metalness: 0.04 });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(2800, 2800), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = theme.scenery === 'tokyo' ? -8 : -0.6;
@@ -408,11 +416,13 @@ function buildScenery(group, trackDef, samples, halfW) {
 
   // Water plane for coastal/bay tracks
   if (['italy', 'monaco', 'miami', 'singapore', 'tokyo'].includes(sc)) {
-    const waterMat = new THREE.MeshStandardMaterial({
-      color: theme.waterColor,
-      roughness: 0.22,
-      metalness: 0.55,
-    });
+    const waterMat = fastShaders
+      ? new THREE.MeshLambertMaterial({ color: theme.waterColor })
+      : new THREE.MeshStandardMaterial({
+          color: theme.waterColor,
+          roughness: 0.22,
+          metalness: 0.55,
+        });
     const water = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), waterMat);
     water.rotation.x = -Math.PI / 2;
     water.position.y = theme.waterLevel;
@@ -509,7 +519,7 @@ function buildScenery(group, trackDef, samples, halfW) {
     const trunkMat = new THREE.MeshStandardMaterial({ color: '#4d3726', roughness: 0.95 });
     const foliageColor = sc === 'italy' ? '#2c5933' : sc === 'germany' ? '#1b3b28' : '#2d7a36';
     const foliageMat = new THREE.MeshStandardMaterial({ color: foliageColor, roughness: 0.9 });
-    const treeCount = sc === 'germany' ? 280 : 180;
+    const treeCount = Math.max(40, Math.round((sc === 'germany' ? 280 : 180) * propMul));
     const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.55, 4.5, 6), trunkMat, treeCount);
     const crownGeom = isCypress
       ? new THREE.ConeGeometry(1.7, 13, 7)
@@ -573,7 +583,7 @@ function buildScenery(group, trackDef, samples, halfW) {
     // Realistic multi-frond palm trees + pastel Art-Deco hotels
     const trunkMat = new THREE.MeshStandardMaterial({ color: '#6e5238', roughness: 0.95 });
     const leafMat = new THREE.MeshStandardMaterial({ color: '#2b8a4e', roughness: 0.85, side: THREE.DoubleSide });
-    const palmCount = 120;
+    const palmCount = Math.max(30, Math.round(120 * propMul));
     const tInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.26, 0.48, 13, 6), trunkMat, palmCount);
     const frondGeom = new THREE.ConeGeometry(0.85, 5.2, 4);
     frondGeom.rotateX(Math.PI / 2);
@@ -654,7 +664,7 @@ function buildScenery(group, trackDef, samples, halfW) {
       roughness: 0.3,
       metalness: 0.6,
     });
-    const bCount = 96;
+    const bCount = Math.max(28, Math.round(96 * propMul));
     const bInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), bMat, bCount);
     scatterPropsAlongTrack(group, samples, halfW, {
       count: bCount,
@@ -764,9 +774,9 @@ function buildScenery(group, trackDef, samples, halfW) {
     }
   }
 
-  // Optional rain streaks for Tokyo Wangan
-  if (theme.rain) {
-    const rainCount = 900;
+  // Optional rain streaks for Tokyo Wangan (scaled by particles setting)
+  if (theme.rain && (graphics.particles || 'high') !== 'off') {
+    const rainCount = graphics.particles === 'low' ? 240 : 900;
     const pos = new Float32Array(rainCount * 3);
     for (let i = 0; i < rainCount; i++) {
       pos[i * 3] = (Math.random() - 0.5) * 160;
@@ -801,34 +811,51 @@ function buildRibbonGeometryMesh(samples, offsetLeft, offsetRight, yOffset, mat)
   return new THREE.Mesh(geom, mat);
 }
 
-export function buildTrack(trackDef) {
+export function buildTrack(trackDef, graphics = {}) {
   const { theme } = trackDef;
   const halfWidth = trackDef.roadWidth / 2;
-  const { curve, samples, totalLength } = sampleTrackSpline(trackDef.points, 600);
+  const density = graphics.sceneryDensity || 'medium';
+  const isLow = density === 'low';
+  const fastShaders = graphics.shaderQuality === 'fast';
+  const sampleCount = isLow ? 280 : density === 'medium' ? 420 : 600;
+  const drawDistance = graphics.drawDistance || 1400;
+
+  const { curve, samples, totalLength } = sampleTrackSpline(trackDef.points, sampleCount);
 
   const group = new THREE.Group();
   group.name = `track_${trackDef.id}`;
 
-  // Sky dome
-  group.add(createSkyDome(theme.skyTop, theme.skyBottom, theme.night));
+  // Sky dome scaled inside camera far plane so it never clips even on 450m draw distance
+  const skyDome = createSkyDome(theme.skyTop, theme.skyBottom, theme.night, isLow);
+  const setSkyRadius = (farDist) => {
+    const skyR = Math.max(360, Math.min(1400, (farDist || 1400) * 0.86));
+    skyDome.scale.setScalar(skyR);
+  };
+  setSkyRadius(drawDistance);
+  group.add(skyDome);
 
   // Road surface ribbon
-  const asphaltTex = createAsphaltTexture(theme.asphaltColor, theme.wet);
-  const roadMat = new THREE.MeshStandardMaterial({
-    map: asphaltTex,
-    roughness: theme.wet ? 0.24 : 0.78,
-    metalness: theme.wet ? 0.38 : 0.06,
-    side: THREE.DoubleSide,
-  });
+  const asphaltTex = createAsphaltTexture(theme.asphaltColor, theme.wet, isLow);
+  const roadMat = fastShaders
+    ? new THREE.MeshLambertMaterial({ map: asphaltTex, side: THREE.DoubleSide })
+    : new THREE.MeshStandardMaterial({
+        map: asphaltTex,
+        roughness: theme.wet ? 0.24 : 0.78,
+        metalness: theme.wet ? 0.38 : 0.06,
+        side: THREE.DoubleSide,
+      });
   const roadMesh = new THREE.Mesh(buildRibbonGeometry(samples, -halfWidth, halfWidth, 0.02, 0.042), roadMat);
   group.add(roadMesh);
 
   // Outer barrier walls (concrete / steel guardrails)
-  const wallMat = new THREE.MeshStandardMaterial({
-    color: theme.night ? '#3f4858' : '#b8c0c9',
-    roughness: 0.65,
-    metalness: 0.25,
-  });
+  const wallColor = theme.night ? '#3f4858' : '#b8c0c9';
+  const wallMat = fastShaders
+    ? new THREE.MeshLambertMaterial({ color: wallColor })
+    : new THREE.MeshStandardMaterial({
+        color: wallColor,
+        roughness: 0.65,
+        metalness: 0.25,
+      });
   group.add(buildBarrierWall(samples, -halfWidth - 1.15, 1.35, 0.65, wallMat));
   group.add(buildBarrierWall(samples, halfWidth + 1.15, 1.35, 0.65, wallMat));
 
@@ -836,7 +863,7 @@ export function buildTrack(trackDef) {
   buildCurbs(group, samples, halfWidth, theme);
   const gantryLights = buildStartGantry(group, samples, halfWidth);
   buildCornerChevrons(group, samples, halfWidth);
-  const animated = buildScenery(group, trackDef, samples, halfWidth);
+  const animated = buildScenery(group, trackDef, samples, halfWidth, graphics);
 
   function projectPoint(worldPos, hintIdx = -1) {
     const n = samples.length;
@@ -892,6 +919,9 @@ export function buildTrack(trackDef) {
   }
 
   function update(dt, playerPos) {
+    if (playerPos) {
+      skyDome.position.set(playerPos.x, 0, playerPos.z);
+    }
     for (const fn of animated) fn(dt, playerPos);
   }
 
@@ -914,6 +944,7 @@ export function buildTrack(trackDef) {
     projectPoint,
     getFrameAtS,
     setCountdownLights,
+    setSkyRadius,
     update,
     dispose,
   };

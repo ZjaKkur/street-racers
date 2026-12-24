@@ -70,7 +70,12 @@ export class HudUI {
     this.bestEl.textContent = data.bestLap ? `MEJOR ${formatTime(data.bestLap)}` : 'MEJOR --:--.--';
 
     this.wrongWayEl.classList.toggle('hidden', !data.wrongWay);
-    this.speedlinesEl.classList.toggle('active', !!data.nitroActive);
+    this.speedlinesEl.classList.toggle('active', !!data.nitroActive && data.speedLines !== false);
+
+    const minimapBox = this.minimapCanvas.closest('.hud-top-right');
+    if (minimapBox) {
+      minimapBox.classList.toggle('hidden', data.showMinimap === false);
+    }
 
     if (data.driftSession > 15) {
       this.driftBadge.classList.remove('hidden');
@@ -80,10 +85,12 @@ export class HudUI {
     }
 
     this._drawCluster(data);
-    this._drawMinimap(data.track, data.cars);
+    if (data.showMinimap !== false) {
+      this._drawMinimap(data.track, data.cars);
+    }
   }
 
-  _drawCluster({ speedKmh, rpm, gear, nitroRatio, nitroActive }) {
+  _drawCluster({ speedKmh, rpm, gear, nitroRatio, nitroActive, speedUnit = 'kmh' }) {
     const ctx = this.clusterCtx;
     const w = this.clusterCanvas.width;
     const h = this.clusterCanvas.height;
@@ -141,15 +148,17 @@ export class HudUI {
       ctx.stroke();
     }
 
-    // Digital Speed
+    // Digital Speed (KM/H or MPH)
+    const displaySpd = speedUnit === 'mph' ? Math.round(speedKmh * 0.621371) : speedKmh;
+    const unitText = speedUnit === 'mph' ? 'MPH' : 'KM/H';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#f5f7fa';
     ctx.font = 'italic 800 46px "Barlow Condensed", sans-serif';
-    ctx.fillText(String(speedKmh), cx, cy + 12);
+    ctx.fillText(String(displaySpd), cx, cy + 12);
 
     ctx.fillStyle = '#94a3b8';
     ctx.font = '700 11px "JetBrains Mono", monospace';
-    ctx.fillText('KM/H', cx, cy + 30);
+    ctx.fillText(unitText, cx, cy + 30);
 
     // Gear badge
     ctx.fillStyle = '#e63946';

@@ -42,6 +42,8 @@ def launch_gtk_window(
     url: str,
     *,
     icon_path: Path | None = None,
+    width: int = 1280,
+    height: int = 720,
     fullscreen: bool = False,
     devtools: bool = False,
     smoke_test_ms: int = 0,
@@ -95,7 +97,8 @@ def launch_gtk_window(
             WebKit2.HardwareAccelerationPolicy.ON_DEMAND
         )
 
-    webview = WebKit2.WebView.new_with_context(web_context)
+    ucm = WebKit2.UserContentManager()
+    webview = WebKit2.WebView(web_context=web_context, user_content_manager=ucm)
     webview.set_settings(settings)
 
     rgba = Gdk.RGBA()
@@ -104,7 +107,7 @@ def launch_gtk_window(
         webview.set_background_color(rgba)
 
     window = Gtk.Window(title=APP_TITLE)
-    window.set_default_size(1280, 720)
+    window.set_default_size(int(width), int(height))
     window.set_size_request(900, 560)
     if hasattr(window, "set_wmclass"):
         window.set_wmclass(APP_ID, APP_TITLE)
@@ -116,16 +119,43 @@ def launch_gtk_window(
 
     state = {"fullscreen": bool(fullscreen), "load_failed": False}
 
+    def _set_fullscreen(flag: bool) -> None:
+        if flag:
+            window.fullscreen()
+            state["fullscreen"] = True
+        else:
+            window.unfullscreen()
+            state["fullscreen"] = False
+
+    def _on_arch_window_msg(_ucm, js_result) -> None:
+        try:
+            import json as _json
+
+            if hasattr(js_result, "get_js_value"):
+                payload = _json.loads(js_result.get_js_value().to_json(0))
+            else:
+                return
+            cmd = payload.get("type")
+            if cmd == "toggleFullscreen":
+                _set_fullscreen(not state["fullscreen"])
+            elif cmd == "setFullscreen":
+                _set_fullscreen(bool(payload.get("value")))
+            elif cmd == "setWindowSize":
+                w = max(800, min(3840, int(payload.get("width", 1280))))
+                h = max(480, min(2160, int(payload.get("height", 720))))
+                _set_fullscreen(False)
+                window.resize(w, h)
+        except Exception as exc:
+            print(f"[Street Racers] archWindow bridge error: {exc}", file=sys.stderr)
+
+    ucm.connect("script-message-received::archWindow", _on_arch_window_msg)
+    ucm.register_script_message_handler("archWindow")
+
     def _on_key_press(_widget, event) -> bool:
         keyval = event.keyval
         ctrl = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
         if keyval == Gdk.KEY_F11:
-            if state["fullscreen"]:
-                window.unfullscreen()
-                state["fullscreen"] = False
-            else:
-                window.fullscreen()
-                state["fullscreen"] = True
+            _set_fullscreen(not state["fullscreen"])
             return True
         if ctrl and keyval in (Gdk.KEY_q, Gdk.KEY_Q):
             Gtk.main_quit()

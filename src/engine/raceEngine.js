@@ -48,12 +48,41 @@ export class RaceEngine {
     this.camFov = 64;
     this.shake = 0;
 
+    this.runtimeSettings = {
+      fov: 64,
+      drawDistance: 1400,
+      shaderQuality: 'pbr',
+      sceneryDensity: 'medium',
+      particles: 'low',
+      speedLines: true,
+      cameraShake: true,
+      speedUnit: 'kmh',
+      showMinimap: true,
+      defaultCamera: 0,
+      steerSensitivity: 1.0,
+    };
+
     // Lightweight particle pools (smoke + sparks)
     this.particles = [];
     this.particleGroup = new THREE.Group();
     this.scene.add(this.particleGroup);
 
     this._bindKeys();
+  }
+
+  applySettings(settings = {}) {
+    this.runtimeSettings = { ...this.runtimeSettings, ...settings };
+    const farDist = Math.max(400, Number(this.runtimeSettings.drawDistance) || 1400);
+    this.camera.far = farDist;
+    this.camera.updateProjectionMatrix();
+    if (this.track && this.track.setSkyRadius) {
+      this.track.setSkyRadius(farDist);
+    }
+    if (this.scene.fog && this.trackDef) {
+      const baseFog = this.trackDef.theme.fogDensity || 0.0009;
+      const boost = farDist <= 500 ? 2.4 : farDist <= 700 ? 1.65 : 1.0;
+      this.scene.fog.density = baseFog * boost;
+    }
   }
 
   _bindKeys() {
@@ -102,8 +131,11 @@ export class RaceEngine {
     this.camera.updateProjectionMatrix();
   }
 
-  setupRace({ carDef, carConfig, trackDef, laps = 3, difficulty = 'pro', mode = 'race' }) {
+  setupRace({ carDef, carConfig, trackDef, laps = 3, difficulty = 'pro', mode = 'race', settings = null }) {
     this.dispose();
+    if (settings) this.runtimeSettings = { ...this.runtimeSettings, ...settings };
+    const rs = this.runtimeSettings;
+    const fastShaders = rs.shaderQuality === 'fast';
 
     this.carDef = carDef;
     this.carConfig = carConfig;
@@ -112,6 +144,7 @@ export class RaceEngine {
     this.laps = laps;
     this.difficulty = difficulty;
     this.mode = mode;
+    this.camMode = Math.max(0, Math.min(CAMERA_MODES.length - 1, Number(rs.defaultCamera) || 0));
 
     this.paused = false;
     this.finished = false;
@@ -126,20 +159,27 @@ export class RaceEngine {
     this.topSpeedHit = 0;
     this.shake = 0;
 
-    // Scene atmosphere matching track theme
+    // Scene atmosphere matching track theme & draw distance
     const th = trackDef.theme;
+    const farDist = Math.max(400, Number(rs.drawDistance) || 1400);
+    const fogBoost = farDist <= 500 ? 2.4 : farDist <= 700 ? 1.65 : 1.0;
+    this.camera.far = farDist;
+    this.camFov = Number(rs.fov) || 64;
+    this.camera.fov = this.camFov;
+    this.camera.updateProjectionMatrix();
+
     this.scene.background = new THREE.Color(th.fogColor);
-    this.scene.fog = new THREE.FogExp2(th.fogColor, th.fogDensity);
+    this.scene.fog = new THREE.FogExp2(th.fogColor, th.fogDensity * fogBoost);
 
     // Lighting rig
-    this.scene.add(new THREE.AmbientLight('#ffffff', th.ambient));
+    this.scene.add(new THREE.AmbientLight('#ffffff', fastShaders ? Math.min(1.0, th.ambient + 0.25) : th.ambient));
     this.scene.add(new THREE.HemisphereLight(th.hemiSky, th.hemiGround, th.night ? 0.65 : 1.0));
     const sun = new THREE.DirectionalLight(th.sunColor, th.sunIntensity);
     sun.position.set(160, 220, 120);
     this.scene.add(sun);
 
-    // Build Track
-    this.track = buildTrack(trackDef);
+    // Build Track with performance settings
+    this.track = buildTrack(trackDef, rs);
     this.scene.add(this.track.group);
 
     // Create particle pool group
@@ -150,7 +190,7 @@ export class RaceEngine {
     // Spawn Player car on grid
     const playerStartS = this.track.totalLength - 14;
     const pFrame = this.track.getFrameAtS(playerStartS);
-    const playerMesh = buildCarMesh(carDef, carConfig);
+    const playerMesh = buildCarMesh(carDef, carConfig, { fastShaders });
     const pPos = pFrame.sample.pos.clone().addScaledVector(pFrame.sample.right, mode === 'timetrial' ? 0 : -3.4);
     const startYaw = Math.atan2(pFrame.sample.tangent.x, pFrame.sample.tangent.z);
     playerMesh.group.position.copy(pPos);
@@ -193,7 +233,7 @@ export class RaceEngine {
         const gridS = this.track.totalLength - 14 - Math.floor(slot / 2) * 11 - (slot % 2) * 5;
         const lat = slot % 2 === 1 ? 3.4 : -3.4;
         const fr = this.track.getFrameAtS(gridS);
-        const rMesh = buildCarMesh(rDef, rDef.defaults);
+        const rMesh = buildCarMesh(rDef, rDef.defaults, { fastShaders });
         const rp = fr.sample.pos.clone().addScaledVector(fr.sample.right, lat);
         const ryaw = Math.atan2(fr.sample.tangent.x, fr.sample.tangent.z);
         rMesh.group.position.copy(rp);
@@ -248,7 +288,9 @@ export class RaceEngine {
   }
 
   _spawnParticle(pos, color, size = 0.55, life = 0.45, vel = null) {
-    if (this.particles.length > 90) return;
+    const mode = this.runtimeSettings.particles || 'low';
+    const maxP = mode === 'off' ? 0 : mode === 'low' ? 24 : 90;
+    if (maxP === 0 || this.particles.length >= maxP) return;
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.72, depthWrite: false });
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(size, 6, 5), mat);
     mesh.position.copy(pos);
@@ -365,14 +407,19 @@ export class RaceEngine {
     const canDrive = this.countdown <= 0 && !this.finished;
     const throttle = canDrive ? accelIn : 0;
     const brake = canDrive ? brakeIn : 0;
-    const steerInput = canDrive ? leftIn - rightIn : 0;
+    const sens = Number(this.runtimeSettings.steerSensitivity) || 1.0;
+    const steerInput = canDrive ? (leftIn - rightIn) * sens : 0;
 
     // Nitro logic
     const wantsNitro = canDrive && nitroIn && p.nitro > 4 && (throttle > 0 || p.speed > 8);
     p.nitroActive = wantsNitro;
     if (p.nitroActive) {
       p.nitro = Math.max(0, p.nitro - phys.nitroDrain * dt);
-      this.shake = Math.min(0.28, this.shake + dt * 1.5);
+      if (this.runtimeSettings.cameraShake !== false) {
+        this.shake = Math.min(0.28, this.shake + dt * 1.5);
+      } else {
+        this.shake = 0;
+      }
     } else {
       p.nitro = Math.min(phys.nitroCapacity, p.nitro + phys.nitroRechargePassive * dt);
       this.shake = Math.max(0, this.shake - dt * 2.2);
@@ -599,7 +646,9 @@ export class RaceEngine {
     const fwd = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
     let desiredPos = new THREE.Vector3();
     let desiredTarget = new THREE.Vector3();
-    let targetFov = p.nitroActive ? 78 : 64 + Math.min(8, Math.abs(p.speed) * 0.09);
+    const baseFov = Number(this.runtimeSettings.fov) || 64;
+    const nitroExtra = this.runtimeSettings.speedLines !== false ? 14 : 7;
+    let targetFov = p.nitroActive ? baseFov + nitroExtra : baseFov + Math.min(8, Math.abs(p.speed) * 0.09);
 
     if (this.countdown > 0.4) {
       // Sweeping pre-race flyby around player car on starting grid
@@ -648,8 +697,9 @@ export class RaceEngine {
       this.camera.updateProjectionMatrix();
     }
 
-    const shX = (Math.random() - 0.5) * this.shake;
-    const shY = (Math.random() - 0.5) * this.shake;
+    const shakeAmt = this.runtimeSettings.cameraShake !== false ? this.shake : 0;
+    const shX = (Math.random() - 0.5) * shakeAmt;
+    const shY = (Math.random() - 0.5) * shakeAmt;
     this.camera.position.set(this.camPos.x + shX, this.camPos.y + shY, this.camPos.z);
     this.camera.lookAt(this.camTarget);
   }
@@ -702,6 +752,9 @@ export class RaceEngine {
         nitroActive: this.player.nitroActive,
         wrongWay: this.player.wrongWay,
         driftSession: Math.round(this.driftSession),
+        speedUnit: this.runtimeSettings.speedUnit || 'kmh',
+        showMinimap: this.runtimeSettings.showMinimap !== false,
+        speedLines: this.runtimeSettings.speedLines !== false,
         track: this.track,
         cars: this.allCars,
       });

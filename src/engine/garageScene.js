@@ -150,13 +150,13 @@ export class GarageScene {
     window.addEventListener('wheel', this.onWheel, { passive: true });
   }
 
-  showCar(carDef, carConfig) {
+  showCar(carDef, carConfig, fastShaders = false) {
     if (this.carInstance) {
       this.turntable.remove(this.carInstance.group);
       this.carInstance.dispose();
       this.carInstance = null;
     }
-    this.carInstance = buildCarMesh(carDef, carConfig);
+    this.carInstance = buildCarMesh(carDef, carConfig, { fastShaders });
     this.turntable.add(this.carInstance.group);
   }
 

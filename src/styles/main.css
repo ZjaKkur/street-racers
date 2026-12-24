@@ -2082,3 +2082,280 @@ kbd {
     display: none;
   }
 }
+
+/* ============ CONFIGURATION CENTER & THINKPAD T420 PERFORMANCE MODE ============ */
+:root {
+  --ui-scale: 1;
+}
+
+.fps-counter {
+  position: fixed;
+  top: 68px;
+  left: 16px;
+  z-index: 60;
+  padding: 4px 10px;
+  background: rgba(11, 13, 17, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-amber);
+  pointer-events: none;
+}
+
+body.in-race .fps-counter {
+  top: 104px;
+  left: 24px;
+}
+
+.modal-settings {
+  max-width: 720px;
+  padding: 20px 24px;
+}
+
+.settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 16px;
+}
+
+.settings-tab {
+  padding: 9px 14px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  border-bottom: 2px solid transparent;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.settings-tab:hover {
+  color: var(--text-primary);
+}
+
+.settings-tab.active {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.05);
+  border-bottom-color: var(--accent-crimson);
+}
+
+.settings-panel {
+  display: none;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-panel.active {
+  display: flex;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.preset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  text-align: left;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.preset-card:hover {
+  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.preset-card.active {
+  background: rgba(230, 57, 70, 0.14);
+  border-color: var(--accent-crimson);
+}
+
+.preset-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.preset-card-head strong {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 19px;
+}
+
+.preset-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 3px;
+  color: var(--accent-amber);
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.preset-card small {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.settings-row-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.26);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.settings-row-action strong {
+  display: block;
+  font-size: 14px;
+}
+
+.settings-row-action small {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.settings-group-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.settings-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.toggles-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.toggle-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent-crimson);
+  cursor: pointer;
+}
+
+.settings-reset-pair {
+  display: flex;
+  gap: 8px;
+}
+
+/* UI Scale support (handy on 1366x768 ThinkPad T420) */
+.hud-top-left,
+.hud-top-right,
+.hud-bottom-left,
+.hud-bottom-right {
+  transform-origin: top left;
+}
+.hud-top-right {
+  transform-origin: top right;
+}
+.hud-bottom-left {
+  transform-origin: bottom left;
+}
+.hud-bottom-right {
+  transform-origin: bottom right;
+}
+.hud-top-left,
+.hud-top-right,
+.hud-bottom-left,
+.hud-bottom-right {
+  transform: scale(var(--ui-scale));
+}
+
+/* Performance mode: disable expensive backdrop-filter blur and ambient hero zoom */
+body.perf-no-blur .top-bar,
+body.perf-no-blur .div-filter-btn,
+body.perf-no-blur .garage-specs-panel,
+body.perf-no-blur .garage-carousel-wrap,
+body.perf-no-blur .cam-btn,
+body.perf-no-blur .customize-left-stats,
+body.perf-no-blur .customize-drawer,
+body.perf-no-blur .hud-pos-box,
+body.perf-no-blur .hud-info-stack,
+body.perf-no-blur .hud-top-right,
+body.perf-no-blur .hud-chip-btn,
+body.perf-no-blur .modal {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+body.perf-no-blur .title-hero-img {
+  animation: none !important;
+}
+
+body.perf-no-blur .garage-specs-panel,
+body.perf-no-blur .customize-drawer,
+body.perf-no-blur .garage-carousel-wrap,
+body.perf-no-blur .hud-pos-box,
+body.perf-no-blur .hud-info-stack {
+  background: rgba(14, 18, 25, 0.96);
+}
+
+/* Touch control overrides */
+body.touch-always .touch-controls {
+  display: flex !important;
+}
+
+body.touch-off .touch-controls {
+  display: none !important;
+}
+
+@media (max-width: 720px) {
+  .preset-grid,
+  .settings-group-grid,
+  .toggles-grid {
+    grid-template-columns: 1fr;
+  }
+  .settings-sandbox-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

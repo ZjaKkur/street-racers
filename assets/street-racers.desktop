@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Street Racers (Version 1)
+GenericName=3D Racing Game
+GenericName[es]=Juego de Carreras 3D
+Comment=Native GTK3 + WebKit2GTK 3D racing game with 16 cars, customization, and 7 international tracks
+Comment[es]=Juego de carreras 3D nativo con 16 vehículos icónicos, personalización completa y 7 pistas mundiales
+Exec=street-racers
+Icon=street-racers
+Terminal=false
+Categories=Game;SportsGame;ArcadeGame;
+Keywords=racing;carreras;cars;autos;jdm;muscle;ferrari;lamborghini;bmw;audi;street;
+StartupNotify=true
+StartupWMClass=street-racers

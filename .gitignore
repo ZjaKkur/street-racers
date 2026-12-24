@@ -2,3 +2,8 @@ node_modules/
 dist/
 .DS_Store
 *.log
+__pycache__/
+*.py[cod]
+*.pkg.tar.*
+pkg/
+src-pkg/

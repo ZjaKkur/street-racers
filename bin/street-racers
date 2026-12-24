@@ -1,0 +1,26 @@
+#!/usr/bin/python3
+"""Executable launcher for Street Racers (Version 1) on Arch Linux.
+
+Uses /usr/bin/python3 directly so Arch Linux system packages (python-gobject,
+gtk3, webkit2gtk-4.1) are always found even when a virtualenv/pyenv is active.
+"""
+
+from pathlib import Path
+import sys
+
+HERE = Path(__file__).resolve().parent
+CANDIDATES = [
+    HERE.parent / "arch",                              # Running directly from repo
+    HERE.parent / "share" / "street-racers",           # System or ~/.local install
+    Path("/usr/share/street-racers"),                  # Standard Arch Linux install
+]
+
+for path in CANDIDATES:
+    if (path / "street_racers_arch").is_dir():
+        sys.path.insert(0, str(path))
+        break
+
+from street_racers_arch.main import main  # noqa: E402
+
+if __name__ == "__main__":
+    raise SystemExit(main())

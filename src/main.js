@@ -5,6 +5,8 @@ import {
   getState,
   getCarConfig,
   subscribeState,
+  setSelectedCar,
+  setSelectedTrack,
   addCredits,
   updateSettings,
   recordRaceResult,
@@ -451,11 +453,43 @@ window.addEventListener('resize', () => {
   raceEngine.resize(w, h);
 });
 
+// Parse optional Arch Linux launcher CLI query parameters
+const launchParams = new URLSearchParams(window.location.search);
+if (launchParams.get('reset') === '1') {
+  resetSave();
+}
+if (launchParams.get('car')) {
+  setSelectedCar(launchParams.get('car'));
+}
+if (launchParams.get('track')) {
+  setSelectedTrack(launchParams.get('track'));
+}
+if (launchParams.get('mute') === '1') {
+  updateSettings({ muted: true });
+}
+
+// F11 fullscreen toggle in standard browser mode (GTK wrapper handles F11 natively)
+if (launchParams.get('arch') !== '1') {
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'F11') {
+      e.preventDefault();
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    }
+  });
+}
+
 // Initialize audio settings & initial 3D showroom car
 audioEngine.applySettings(getState().settings);
 const initCar = getCarById(getState().selectedCarId);
 garageScene.showCar(initCar, getCarConfig(initCar.id));
 syncTopBar();
+if (launchParams.get('quickrace') === '1') {
+  launchRace();
+}
 
 // ============ MAIN ANIMATION LOOP ============
 let lastTime = performance.now();

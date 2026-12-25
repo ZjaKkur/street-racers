@@ -14,6 +14,8 @@ class AudioEngine {
     this.masterGain = null;
     this.sfxGain = null;
     this.musicGain = null;
+    this.menuThemeGain = null;
+    this.menuThemeSrc = null;
     this.mediaDest = null;
 
     this.settings = { masterVol: 0.75, sfxVol: 0.85, musicVol: 0.45, radioStation: 0, muted: false };
@@ -23,11 +25,15 @@ class AudioEngine {
     this.nitroGain = null;
     this.noiseBuffer = null;
     this.victoryBuffer = null;
+    this.introThemeBuffer = null;
 
     this.radioTimer = null;
     this.radioStep = 0;
+    this.nextRadioNoteTime = 0;
     this.radioPaused = false;
+    this.racePaused = false;
     this.raceAudioActive = false;
+    this.lastCollisionAt = 0;
   }
 
   ensureContext() {
@@ -38,16 +44,19 @@ class AudioEngine {
       this.masterGain = this.ctx.createGain();
       this.sfxGain = this.ctx.createGain();
       this.musicGain = this.ctx.createGain();
+      this.menuThemeGain = this.ctx.createGain();
+      this.menuThemeGain.gain.value = 0;
       this.mediaDest = this.ctx.createMediaStreamDestination();
 
       this.sfxGain.connect(this.masterGain);
       this.musicGain.connect(this.masterGain);
+      this.menuThemeGain.connect(this.musicGain);
       this.masterGain.connect(this.ctx.destination);
       this.masterGain.connect(this.mediaDest);
 
       this.noiseBuffer = this._createNoiseBuffer();
       this.applySettings(this.settings);
-      this._loadVictoryWav();
+      this._loadAudioAssets();
       this._startRadioLoop();
     }
     if (this.ctx.state === 'suspended') {
@@ -69,15 +78,46 @@ class AudioEngine {
     return buf;
   }
 
-  async _loadVictoryWav() {
+  async _loadAudioAssets() {
     try {
       const res = await fetch('./assets/audio/victory_fanfare.wav');
-      if (!res.ok) return;
-      const arr = await res.arrayBuffer();
-      this.victoryBuffer = await this.ctx.decodeAudioData(arr);
+      if (res.ok) {
+        const arr = await res.arrayBuffer();
+        this.victoryBuffer = await this.ctx.decodeAudioData(arr);
+      }
     } catch {
       // Fallback synth handles victory if WAV unavailable
     }
+
+    try {
+      const res = await fetch('./assets/audio/intro_theme.wav');
+      if (res.ok) {
+        const arr = await res.arrayBuffer();
+        this.introThemeBuffer = await this.ctx.decodeAudioData(arr);
+        this._ensureMenuThemeSource();
+        this._syncMenuThemeGain();
+      }
+    } catch {
+      // Menu runs quietly if intro_theme.wav is unavailable
+    }
+  }
+
+  _ensureMenuThemeSource() {
+    if (!this.ctx || !this.introThemeBuffer || this.menuThemeSrc) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.introThemeBuffer;
+    src.loop = true;
+    src.connect(this.menuThemeGain);
+    src.start();
+    this.menuThemeSrc = src;
+  }
+
+  _syncMenuThemeGain() {
+    if (!this.ctx || !this.menuThemeGain) return;
+    const now = this.ctx.currentTime;
+    const st = this.getStation();
+    const shouldPlayMenu = !this.raceAudioActive && !this.radioPaused && !this.settings.muted && st.id !== 3;
+    this.menuThemeGain.gain.setTargetAtTime(shouldPlayMenu ? 0.52 : 0, now, 0.14);
   }
 
   applySettings(next) {
@@ -85,13 +125,20 @@ class AudioEngine {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     const m = this.settings.muted ? 0 : this.settings.masterVol;
+    const pauseDuck = this.racePaused ? 0.35 : 1.0;
     this.masterGain.gain.setTargetAtTime(m, now, 0.03);
     this.sfxGain.gain.setTargetAtTime(this.settings.sfxVol, now, 0.03);
-    this.musicGain.gain.setTargetAtTime(this.radioPaused ? 0 : this.settings.musicVol * 0.42, now, 0.08);
+    this.musicGain.gain.setTargetAtTime(this.radioPaused ? 0 : this.settings.musicVol * 0.42 * pauseDuck, now, 0.08);
+    this._syncMenuThemeGain();
   }
 
   setRadioPaused(paused) {
     this.radioPaused = paused;
+    this.applySettings(this.settings);
+  }
+
+  setRacePaused(paused) {
+    this.racePaused = !!paused;
     this.applySettings(this.settings);
   }
 
@@ -105,79 +152,95 @@ class AudioEngine {
     return RADIO_STATIONS[this.settings.radioStation] || RADIO_STATIONS[0];
   }
 
+  _scheduleRadioStep(st, step, when) {
+    // Kick on every quarter beat (every 4 sixteenth-steps)
+    if (step % 4 === 0) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(135, when);
+      osc.frequency.exponentialRampToValueAtTime(42, when + 0.14);
+      g.gain.setValueAtTime(0.45, when);
+      g.gain.exponentialRampToValueAtTime(0.001, when + 0.18);
+      osc.connect(g).connect(this.musicGain);
+      osc.start(when);
+      osc.stop(when + 0.19);
+    }
+
+    // Snare / clap on backbeat
+    if (step % 8 === 4 && this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.value = st.id === 0 ? 1800 : 1400;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.18, when);
+      g.gain.exponentialRampToValueAtTime(0.001, when + 0.12);
+      src.connect(filt).connect(g).connect(this.musicGain);
+      src.start(when);
+      src.stop(when + 0.13);
+    }
+
+    // Driving Bass on eighth notes
+    if (step % 2 === 0 && st.bass.length) {
+      const bf = st.bass[Math.floor(step / 8) % st.bass.length];
+      const osc = this.ctx.createOscillator();
+      const filt = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = st.id === 2 ? 'sawtooth' : 'triangle';
+      osc.frequency.value = bf;
+      filt.type = 'lowpass';
+      filt.frequency.value = st.id === 0 ? 280 : 420;
+      g.gain.setValueAtTime(0.28, when);
+      g.gain.exponentialRampToValueAtTime(0.001, when + 0.19);
+      osc.connect(filt).connect(g).connect(this.musicGain);
+      osc.start(when);
+      osc.stop(when + 0.21);
+    }
+
+    // Lead / Cowbell melody
+    if (step % 2 === 0 && st.lead.length) {
+      const lf = st.lead[(step / 2) % st.lead.length];
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = st.id === 0 ? 'square' : st.id === 1 ? 'sawtooth' : 'triangle';
+      osc.frequency.value = lf;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.value = st.id === 0 ? 1400 : 1900;
+      g.gain.setValueAtTime(0.08, when);
+      g.gain.exponentialRampToValueAtTime(0.001, when + 0.15);
+      osc.connect(filt).connect(g).connect(this.musicGain);
+      osc.start(when);
+      osc.stop(when + 0.16);
+    }
+  }
+
   _startRadioLoop() {
     if (this.radioTimer) clearInterval(this.radioTimer);
+    const lookaheadSec = 0.12;
     const tick = () => {
-      if (!this.ctx || this.ctx.state !== 'running' || this.radioPaused || this.settings.muted) return;
+      if (!this.ctx || this.ctx.state !== 'running' || this.radioPaused || this.settings.muted) {
+        this.nextRadioNoteTime = 0;
+        return;
+      }
       const st = this.getStation();
-      if (st.id === 3 || !this.raceAudioActive) return;
+      if (st.id === 3 || !this.raceAudioActive) {
+        this.nextRadioNoteTime = 0;
+        return;
+      }
+      const stepDur = 60 / (st.bpm || 128) / 4; // 16th-note step honoring station BPM
       const now = this.ctx.currentTime;
-      const step = this.radioStep++;
-
-      // Kick on every quarter-ish beat
-      if (step % 4 === 0) {
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(135, now);
-        osc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
-        g.gain.setValueAtTime(0.45, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-        osc.connect(g).connect(this.musicGain);
-        osc.start(now);
-        osc.stop(now + 0.19);
+      if (this.nextRadioNoteTime < now - 0.05 || this.nextRadioNoteTime === 0) {
+        this.nextRadioNoteTime = now + 0.01;
       }
-
-      // Snare / clap on backbeat
-      if (step % 8 === 4 && this.noiseBuffer) {
-        const src = this.ctx.createBufferSource();
-        src.buffer = this.noiseBuffer;
-        const filt = this.ctx.createBiquadFilter();
-        filt.type = 'bandpass';
-        filt.frequency.value = st.id === 0 ? 1800 : 1400;
-        const g = this.ctx.createGain();
-        g.gain.setValueAtTime(0.18, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-        src.connect(filt).connect(g).connect(this.musicGain);
-        src.start(now);
-        src.stop(now + 0.13);
-      }
-
-      // Driving Bass on eighth notes
-      if (step % 2 === 0 && st.bass.length) {
-        const bf = st.bass[Math.floor(step / 8) % st.bass.length];
-        const osc = this.ctx.createOscillator();
-        const filt = this.ctx.createBiquadFilter();
-        const g = this.ctx.createGain();
-        osc.type = st.id === 2 ? 'sawtooth' : 'triangle';
-        osc.frequency.value = bf;
-        filt.type = 'lowpass';
-        filt.frequency.value = st.id === 0 ? 280 : 420;
-        g.gain.setValueAtTime(0.28, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
-        osc.connect(filt).connect(g).connect(this.musicGain);
-        osc.start(now);
-        osc.stop(now + 0.21);
-      }
-
-      // Lead / Cowbell melody
-      if (step % 2 === 0 && st.lead.length) {
-        const lf = st.lead[(step / 2) % st.lead.length];
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        osc.type = st.id === 0 ? 'square' : st.id === 1 ? 'sawtooth' : 'triangle';
-        osc.frequency.value = lf;
-        const filt = this.ctx.createBiquadFilter();
-        filt.type = 'lowpass';
-        filt.frequency.value = st.id === 0 ? 1400 : 1900;
-        g.gain.setValueAtTime(0.08, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-        osc.connect(filt).connect(g).connect(this.musicGain);
-        osc.start(now);
-        osc.stop(now + 0.16);
+      while (this.nextRadioNoteTime < now + lookaheadSec) {
+        this._scheduleRadioStep(st, this.radioStep++, this.nextRadioNoteTime);
+        this.nextRadioNoteTime += stepDur;
       }
     };
-    this.radioTimer = setInterval(tick, 118);
+    this.radioTimer = setInterval(tick, 45);
   }
 
   startRaceEngine(audioProfile = 'v8_muscle') {
@@ -186,6 +249,8 @@ class AudioEngine {
     this.stopRaceEngine();
     this.engineProfile = audioProfile;
     this.raceAudioActive = true;
+    this.racePaused = false;
+    this._syncMenuThemeGain();
 
     const osc1 = ctx.createOscillator();
     const osc2 = ctx.createOscillator();
@@ -321,6 +386,8 @@ class AudioEngine {
 
   stopRaceEngine() {
     this.raceAudioActive = false;
+    this.racePaused = false;
+    this._syncMenuThemeGain();
     if (!this.engineNodes) return;
     try {
       const { osc1, osc2, sub, whine, driftSrc, nitroSrc } = this.engineNodes;
@@ -354,6 +421,8 @@ class AudioEngine {
     const ctx = this.ctx;
     if (!ctx || !this.noiseBuffer) return;
     const now = ctx.currentTime;
+    if (now - this.lastCollisionAt < 0.18) return;
+    this.lastCollisionAt = now;
     const s = Math.min(1, Math.max(0.2, strength));
     const osc = ctx.createOscillator();
     const g = ctx.createGain();

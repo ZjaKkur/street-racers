@@ -1,6 +1,6 @@
 import { CONTINENTS, TRACKS, getTrackById } from '../tracks/trackCatalog.js';
 import { getCarById, computeCarStats } from '../cars/carCatalog.js';
-import { getCarConfig, getState, setSelectedTrack, updateRaceSetup } from '../state/gameState.js';
+import { formatSpeed, getCarConfig, getState, setSelectedTrack, updateRaceSetup } from '../state/gameState.js';
 import { audioEngine } from '../audio/audioEngine.js';
 
 function buildTrackSvgPath(points) {
@@ -119,7 +119,7 @@ export function createTrackUI({ onStartRace }) {
 
       <div class="specs-meta-grid" style="margin-bottom:0">
         <div class="specs-meta-item"><small>Vehículo</small><strong>${car.name}</strong></div>
-        <div class="specs-meta-item"><small>Clase PI</small><strong>${st.piClass} ${st.pi} · ${st.topSpeedKmh} km/h</strong></div>
+        <div class="specs-meta-item"><small>Clase PI</small><strong>${st.piClass} ${st.pi} · ${formatSpeed(st.topSpeedKmh, state.settings.speedUnit)}</strong></div>
       </div>
 
       <div class="setup-group">

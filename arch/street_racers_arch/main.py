@@ -7,9 +7,9 @@ import sys
 from urllib.parse import urlencode
 
 from . import APP_TITLE, CAR_IDS, TRACK_IDS, __version__
-from .gui import launch_browser_fallback, launch_gtk_window
+from .gui import detect_sandy_bridge_gpu, launch_browser_fallback, launch_gtk_window
 from .server import LocalAssetServer, find_icon_path, find_web_root
-from .storage import reset_saved_data
+from .storage import load_save_json, reset_saved_data
 
 
 def parse_window_size(value: str) -> tuple[int, int]:
@@ -51,12 +51,19 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def build_launch_url(base_url: str, args: argparse.Namespace) -> str:
+def build_launch_url(
+    base_url: str,
+    args: argparse.Namespace,
+    *,
+    auto_perf_default: str | None = None,
+) -> str:
     params: dict[str, str] = {"arch": "1"}
     if getattr(args, "ultra_low", False):
         params["perf"] = "ultra_low"
     elif getattr(args, "performance", False):
         params["perf"] = "performance"
+    elif auto_perf_default:
+        params["perf_default"] = auto_perf_default
     if args.car:
         params["car"] = args.car
     if args.track:
@@ -93,10 +100,23 @@ def main(argv: list[str] | None = None) -> int:
     icon_path = find_icon_path()
     win_w, win_h = args.window_size
 
+    auto_perf: str | None = None
+    if (
+        not args.performance
+        and not args.ultra_low
+        and load_save_json() is None
+        and detect_sandy_bridge_gpu()
+    ):
+        auto_perf = "performance"
+        print(
+            "[Street Racers] GPU Intel HD 2000/3000 detectada: activando Modo Rendimiento (ThinkPad T420) inicial.",
+            file=sys.stderr,
+        )
+
     with LocalAssetServer(web_root) as srv:
-        url = build_launch_url(srv.base_url, args)
+        url = build_launch_url(srv.base_url, args, auto_perf_default=auto_perf)
         if args.browser:
-            return launch_browser_fallback(url, fullscreen=args.fullscreen)
+            return launch_browser_fallback(url, fullscreen=args.fullscreen, width=win_w, height=win_h)
 
         try:
             return launch_gtk_window(
@@ -117,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
                 "Usando modo navegador alternativo...",
                 file=sys.stderr,
             )
-            return launch_browser_fallback(url, fullscreen=args.fullscreen)
+            return launch_browser_fallback(url, fullscreen=args.fullscreen, width=win_w, height=win_h)
 
 
 if __name__ == "__main__":

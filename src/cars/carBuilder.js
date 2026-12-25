@@ -142,17 +142,20 @@ function buildLowerChassis(carDef, bodyMat) {
   const d = carDef.design;
   const halfL = length * 0.5;
   const wbHalf = wheelbase * 0.5;
-  const archR = wheelRadius + 0.085;
+  const archR = wheelRadius + 0.068;
   const archCy = wheelRadius;
 
-  // Tail/belt/hood/nose heights customized per division & model silhouette
+  // Tail/belt/hood/nose heights customized per division & model silhouette,
+  // guaranteeing clean painted fender metal above both wheel arches on low-nose supercars
   const maxY = Math.max(...d.profile.map((p) => p[1]));
   const isWedge = !!d.wedge;
   const isBoxy = !!d.boxyRetro;
   const isMid = !!d.midEngine;
-  const rearDeckY = isWedge ? 0.78 : isBoxy ? 0.90 : maxY * 0.70;
-  const beltY = isWedge ? 0.74 : isBoxy ? 0.88 : maxY * 0.69;
-  const nosePeakY = isWedge ? 0.50 : isMid ? 0.60 : isBoxy ? 0.78 : 0.72;
+  const minFenderY = wheelRadius * 2 + 0.11;
+  const rearDeckY = Math.max(minFenderY, isWedge ? 0.84 : isBoxy ? 0.90 : maxY * 0.70);
+  const beltY = Math.max(minFenderY, isWedge ? 0.83 : isBoxy ? 0.88 : maxY * 0.69);
+  const axleCrownY = Math.max(minFenderY, beltY - 0.02);
+  const nosePeakY = isWedge ? 0.52 : isMid ? 0.60 : isBoxy ? 0.78 : 0.72;
   const noseTipY = isWedge ? 0.30 : isMid ? 0.38 : isBoxy ? 0.54 : 0.44;
   const groundY = Math.max(0.18, wheelRadius * 0.54);
 
@@ -175,19 +178,19 @@ function buildLowerChassis(carDef, bodyMat) {
   shape.lineTo(halfL - 0.05, groundY);
   shape.lineTo(halfL, noseTipY);
 
-  // Sloped nose hood contour
+  // Sloped nose hood contour: plunges ahead of front axle while clearing front wheel arch cleanly
   if (isWedge) {
-    shape.lineTo(halfL - 0.28, nosePeakY);
-    shape.lineTo(wbHalf - 0.15, beltY);
+    shape.quadraticCurveTo(halfL - 0.14, nosePeakY + 0.06, wbHalf + 0.22, axleCrownY - 0.04);
+    shape.lineTo(wbHalf - 0.18, beltY);
   } else if (isMid) {
-    shape.quadraticCurveTo(halfL - 0.18, nosePeakY + 0.05, wbHalf + 0.05, nosePeakY + 0.12);
-    shape.lineTo(wbHalf - 0.45, beltY);
+    shape.quadraticCurveTo(halfL - 0.14, nosePeakY + 0.08, wbHalf + 0.20, axleCrownY - 0.02);
+    shape.lineTo(wbHalf - 0.36, beltY);
   } else if (isBoxy) {
-    shape.lineTo(halfL - 0.06, nosePeakY);
+    shape.lineTo(halfL - 0.06, Math.max(nosePeakY, axleCrownY - 0.03));
     shape.lineTo(wbHalf - 0.25, beltY);
   } else {
-    shape.quadraticCurveTo(halfL - 0.14, nosePeakY + 0.04, wbHalf + 0.2, nosePeakY + 0.08);
-    shape.lineTo(wbHalf - 0.42, beltY);
+    shape.quadraticCurveTo(halfL - 0.14, nosePeakY + 0.06, wbHalf + 0.22, Math.max(nosePeakY + 0.08, axleCrownY - 0.02));
+    shape.lineTo(wbHalf - 0.38, beltY);
   }
 
   // Flat/muscular shoulder beltline toward rear deck
@@ -240,11 +243,12 @@ function buildSleekGreenhouse(group, carDef, bodyMat, glassMat, lowerInfo) {
   const isSedan = !!d.isSedan;
   const isMid = !!d.midEngine;
   const isWedge = !!d.wedge;
+  const isLongHood = d.bodyStyle === 'amg';
 
   const baseZBack = isMid ? -wheelbase * 0.52 : isSedan ? -1.48 : -1.26;
-  const baseZFront = isMid ? 0.98 : isWedge ? 1.15 : 0.72;
+  const baseZFront = isMid ? 0.98 : isWedge ? 1.15 : isLongHood ? 0.48 : 0.72;
   const roofZBack = isMid ? -0.58 : isSedan ? -0.96 : -0.78;
-  const roofZFront = isMid ? 0.34 : isWedge ? 0.38 : 0.16;
+  const roofZFront = isMid ? 0.34 : isWedge ? 0.38 : isLongHood ? -0.02 : 0.16;
 
   const baseHalfW = (width * (d.cabinWidthScale || 0.80)) * 0.5;
   const roofHalfW = baseHalfW * 0.76;
@@ -369,7 +373,7 @@ function buildLiveries(group, carDef, config, lowerInfo, cabInfo) {
   const liv = config.livery || 'clean';
   if (liv === 'clean') return;
   const stripeMat = makeMat(config.stripeColor || '#12151a', { roughness: 0.28, metalness: 0.35 });
-  const carbonMat = new THREE.MeshStandardMaterial({ map: getCarbonTex(), roughness: 0.34, metalness: 0.45 });
+  const carbonMat = makeMat('#ffffff', { map: getCarbonTex(), roughness: 0.34, metalness: 0.45 });
   const hw = lowerInfo.halfW;
   const bodyLen = lowerInfo.frontZ - lowerInfo.rearZ;
 
@@ -520,6 +524,32 @@ function buildFrontDetails(group, carDef, lowerInfo) {
         addBox(group, 0.15, 0.045, 0.06, s * 0.64, yBase + 0.18, fz + 0.01, amberMat);
       }
     }
+  } else if (fs === 'toyota86') {
+    // GR86 wide low functional matrix grille + side air curtains + C-shaped LED DRLs
+    addBox(group, width * 0.60, 0.23, 0.05, 0, yBase + 0.14, fz, meshMat);
+    for (const s of [-1, 1]) {
+      addBox(group, 0.16, 0.22, 0.05, s * 0.74, yBase + 0.14, fz - 0.01, darkMat);
+      addBox(group, 0.32, 0.085, 0.06, s * 0.58, yHead + 0.02, fz - 0.015, drlMat, 0.15, s * 0.18, s * -0.10);
+    }
+  } else if (fs === 'nsx') {
+    // NSX NA2 sleek wide lower intake + fixed projector headlamp pods
+    addBox(group, width * 0.76, 0.14, 0.05, 0, yBase + 0.11, fz, darkMat);
+    addBox(group, 0.52, 0.04, 0.055, 0, yBase + 0.22, fz, darkMat);
+    for (const s of [-1, 1]) {
+      addBox(group, 0.30, 0.065, 0.06, s * 0.56, yHead + 0.02, fz - 0.04, drlMat, 0.35, s * 0.12, 0);
+      addBox(group, 0.18, 0.036, 0.06, s * 0.58, yBase + 0.20, fz + 0.01, amberMat);
+    }
+  } else if (fs === 'rx7') {
+    // FD3S wide rounded intercooler mouth + pop-up headlamp hood seams + sleek bumper combo lights
+    addBox(group, width * 0.56, 0.19, 0.05, 0, yBase + 0.12, fz, darkMat);
+    addBox(group, width * 0.38, 0.13, 0.058, 0, yBase + 0.12, fz + 0.008, fmicMat);
+    for (const s of [-1, 1]) {
+      addBox(group, 0.24, 0.10, 0.05, s * 0.66, yBase + 0.12, fz - 0.01, darkMat);
+      addBox(group, 0.26, 0.052, 0.06, s * 0.58, yBase + 0.24, fz + 0.01, drlMat, 0, s * 0.14, 0);
+      addBox(group, 0.12, 0.036, 0.06, s * 0.72, yBase + 0.24, fz + 0.008, amberMat);
+      // Pop-up headlight cover outline on nose
+      addBox(group, 0.28, 0.016, 0.26, s * 0.54, yHead + 0.055, fz - 0.24, darkMat, 0.22);
+    }
   } else if (fs === 'lambo') {
     for (const s of [-1, 1]) {
       addBox(group, 0.46, 0.14, 0.05, s * 0.52, yBase + 0.10, fz, darkMat, 0, s * 0.16, 0);
@@ -627,6 +657,29 @@ function buildRearDetails(group, carDef, lowerInfo) {
         group.add(dot);
       }
     }
+  } else if (rs === 'toyota86') {
+    // GR86 black trim bar connecting C-blade LED taillights
+    addBox(group, width * 0.82, 0.045, 0.03, 0, yTail + 0.02, rz + 0.006, darkMat);
+    for (const s of [-1, 1]) {
+      addBox(group, 0.34, 0.065, 0.05, s * 0.58, yTail, rz - 0.015, tailMat);
+      addBox(group, 0.06, 0.11, 0.05, s * 0.74, yTail + 0.02, rz - 0.015, tailMat);
+    }
+  } else if (rs === 'bmw') {
+    // BMW M4 sculpted L-shaped OLED tail light blades
+    for (const s of [-1, 1]) {
+      addBox(group, 0.44, 0.052, 0.05, s * 0.56, yTail - 0.02, rz - 0.015, tailMat);
+      addBox(group, 0.24, 0.036, 0.05, s * 0.66, yTail + 0.035, rz - 0.015, tailMat);
+      addBox(group, 0.05, 0.10, 0.05, s * 0.76, yTail + 0.01, rz - 0.015, tailMat);
+    }
+  } else if (rs === 'r8') {
+    // Audi R8 full-width honeycomb rear grille + signature segmented LED tail bars
+    addBox(group, width * 0.88, 0.22, 0.03, 0, yTail - 0.02, rz + 0.008, darkMat);
+    for (const s of [-1, 1]) {
+      addBox(group, 0.42, 0.048, 0.05, s * 0.58, yTail + 0.04, rz - 0.016, tailMat);
+      for (let g = 0; g < 4; g++) {
+        addBox(group, 0.026, 0.065, 0.052, s * (0.42 + g * 0.09), yTail - 0.01, rz - 0.016, tailMat);
+      }
+    }
   } else {
     for (const s of [-1, 1]) {
       addBox(group, 0.44, 0.082, 0.05, s * 0.56, yTail, rz - 0.015, tailMat);
@@ -646,7 +699,7 @@ function buildSpoiler(group, carDef, config, lowerInfo) {
   const sp = config.spoiler || 'stock';
   const finish = getFinish(config.finish);
   const bodyMat = makeMat(config.color, { roughness: finish.roughness, metalness: finish.metalness });
-  const carbonMat = new THREE.MeshStandardMaterial({ map: getCarbonTex(), roughness: 0.34, metalness: 0.45 });
+  const carbonMat = makeMat('#ffffff', { map: getCarbonTex(), roughness: 0.34, metalness: 0.45 });
   const width = lowerInfo.halfW * 2;
   const rearZ = lowerInfo.rearZ + 0.18;
   const deckY = lowerInfo.rearDeckY;
@@ -700,7 +753,7 @@ function buildSpoiler(group, carDef, config, lowerInfo) {
 }
 
 function buildAeroAddons(group, carDef, config, lowerInfo, cabInfo) {
-  const carbonMat = new THREE.MeshStandardMaterial({ map: getCarbonTex(), roughness: 0.36, metalness: 0.44 });
+  const carbonMat = makeMat('#ffffff', { map: getCarbonTex(), roughness: 0.36, metalness: 0.44 });
   const width = lowerInfo.halfW * 2;
   const fz = lowerInfo.frontZ;
   const wbHalf = carDef.dimensions.wheelbase * 0.5;
@@ -829,9 +882,10 @@ export function buildCarMesh(carDef, carConfig, opts = {}) {
   // Dark inner wheel well drums so you never see through the chassis between wheels
   const wbHalf = carDef.dimensions.wheelbase * 0.5;
   const wellMat = makeMat('#0a0c10', { roughness: 0.92 });
+  const wellR = carDef.dimensions.wheelRadius + 0.028;
   for (const s of [-1, 1]) {
     for (const wz of [wbHalf, -wbHalf]) {
-      addCyl(root, carDef.dimensions.wheelRadius * 1.12, carDef.dimensions.wheelRadius * 1.12, 0.34, 16, s * (lowerInfo.halfW - 0.25), carDef.dimensions.wheelRadius + 0.02, wz, wellMat, 0, 0, Math.PI / 2);
+      addCyl(root, wellR, wellR, 0.34, activeFastShaders ? 10 : 16, s * (lowerInfo.halfW - 0.25), carDef.dimensions.wheelRadius - 0.01, wz, wellMat, 0, 0, Math.PI / 2);
     }
   }
 

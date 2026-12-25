@@ -83,15 +83,15 @@ El juego incluye un menú de **Configuración** completo con 4 pestañas (**Pant
 - **Modo Rendimiento (ThinkPad T420)**: escala 3D al 65%, 45 FPS, shaders Lambert rápidos, escenario de baja densidad, distancia 650 m, sin blur (`backdrop-filter`) y contador de FPS activo.
 - **Equilibrado / Calidad Alta**: iluminación PBR completa, escala 85% / 100%, antialiasing y efectos completos.
 
-En **Arch Linux con ThinkPad T420** (GPU integrada Intel HD Graphics 3000), asegúrate de usar el driver Mesa `crocus` (`sudo pacman -S --needed mesa lib32-mesa`). También puedes lanzar directamente en modo rendimiento haciendo clic derecho en el ícono del menú de aplicaciones (**Modo Rendimiento (ThinkPad T420)**).
+En **Arch Linux con ThinkPad T420** (GPU integrada Intel HD Graphics 3000), asegúrate de usar el driver Mesa `crocus` (`sudo pacman -S --needed mesa lib32-mesa`). El lanzador detecta automáticamente GPUs Intel Sandy Bridge (HD 2000/3000) para activar el **Modo Rendimiento** en el primer arranque y ajustar la compatibilidad DMABUF de WebKit2GTK. También puedes forzarlo en cualquier momento desde las acciones del ícono del menú de aplicaciones (**Modo Rendimiento (ThinkPad T420)**) o con `street-racers --performance`.
 
-> **Nota para Wayland + NVIDIA:** el lanzador detecta automáticamente si estás en una sesión Wayland con driver NVIDIA y activa `WEBKIT_DISABLE_DMABUF_RENDERER=1`. Si aun así ves parpadeos gráficos, ejecuta `street-racers --no-dmabuf` o `street-racers --browser`.
+> **Nota para Wayland + NVIDIA / Intel Gen6:** el lanzador detecta automáticamente sesiones Wayland con driver NVIDIA o GPUs Intel Sandy Bridge y activa `WEBKIT_DISABLE_DMABUF_RENDERER=1`. Si deseas forzar DMABUF manualmente puedes exportar `STREET_RACERS_FORCE_DMABUF=1`, o usar `street-racers --no-dmabuf` / `street-racers --browser`.
 
 ### Persistencia y videos grabados (XDG)
 
-- Progreso, créditos, autos personalizados y récords: `~/.local/share/street-racers/`
+- Progreso, créditos, autos personalizados, ajustes y récords (guardado atómico independiente del puerto): `~/.local/share/street-racers/save.json`
 - Caché WebKit: `~/.cache/street-racers/`
-- Clips `.webm` grabados en carrera (`REC`): `~/Videos/` (o `~/Downloads/` como respaldo)
+- Clips `.webm` / `.mp4` grabados en carrera (`REC`): `~/Videos/` (o `~/Downloads/` como respaldo)
 
 ---
 

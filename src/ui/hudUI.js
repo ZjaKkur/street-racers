@@ -23,7 +23,24 @@ export class HudUI {
     this.minimapCanvas = document.getElementById('race-minimap');
     this.minimapCtx = this.minimapCanvas.getContext('2d');
 
+    this.minimapBox = this.minimapCanvas.closest('.hud-top-right');
     this.toastTimeout = null;
+    this._cache = {};
+  }
+
+  _setText(key, el, val) {
+    if (this._cache[key] !== val) {
+      this._cache[key] = val;
+      el.textContent = val;
+    }
+  }
+
+  _setToggle(key, el, cls, flag) {
+    const b = !!flag;
+    if (this._cache[key] !== b) {
+      this._cache[key] = b;
+      el.classList.toggle(cls, b);
+    }
   }
 
   setTrackShortName(name) {
@@ -63,25 +80,23 @@ export class HudUI {
   }
 
   update(data) {
-    this.posEl.textContent = String(data.pos);
-    this.posTotalEl.textContent = `/ ${data.totalCars}`;
-    this.lapEl.textContent = `${data.lap} / ${data.totalLaps}`;
-    this.timerEl.textContent = data.raceTime > 0 ? formatTime(data.raceTime) : '00:00.00';
-    this.bestEl.textContent = data.bestLap ? `MEJOR ${formatTime(data.bestLap)}` : 'MEJOR --:--.--';
+    this._setText('pos', this.posEl, String(data.pos));
+    this._setText('posTotal', this.posTotalEl, `/ ${data.totalCars}`);
+    this._setText('lap', this.lapEl, `${data.lap} / ${data.totalLaps}`);
+    this._setText('timer', this.timerEl, data.raceTime > 0 ? formatTime(data.raceTime) : '00:00.00');
+    this._setText('best', this.bestEl, data.bestLap ? `MEJOR ${formatTime(data.bestLap)}` : 'MEJOR --:--.--');
 
-    this.wrongWayEl.classList.toggle('hidden', !data.wrongWay);
-    this.speedlinesEl.classList.toggle('active', !!data.nitroActive && data.speedLines !== false);
+    this._setToggle('wrongWay', this.wrongWayEl, 'hidden', !data.wrongWay);
+    this._setToggle('speedlines', this.speedlinesEl, 'active', !!data.nitroActive && data.speedLines !== false);
 
-    const minimapBox = this.minimapCanvas.closest('.hud-top-right');
-    if (minimapBox) {
-      minimapBox.classList.toggle('hidden', data.showMinimap === false);
+    if (this.minimapBox) {
+      this._setToggle('minimapHidden', this.minimapBox, 'hidden', data.showMinimap === false);
     }
 
-    if (data.driftSession > 15) {
-      this.driftBadge.classList.remove('hidden');
-      this.driftPtsEl.textContent = `+${data.driftSession}`;
-    } else {
-      this.driftBadge.classList.add('hidden');
+    const showDrift = data.driftSession > 15;
+    this._setToggle('driftHidden', this.driftBadge, 'hidden', !showDrift);
+    if (showDrift) {
+      this._setText('driftPts', this.driftPtsEl, `+${data.driftSession}`);
     }
 
     this._drawCluster(data);
@@ -90,7 +105,7 @@ export class HudUI {
     }
   }
 
-  _drawCluster({ speedKmh, rpm, gear, nitroRatio, nitroActive, speedUnit = 'kmh' }) {
+  _drawCluster({ speedKmh, rpm, gear, gearLabel, nitroRatio, nitroActive, speedUnit = 'kmh' }) {
     const ctx = this.clusterCtx;
     const w = this.clusterCanvas.width;
     const h = this.clusterCanvas.height;
@@ -160,12 +175,13 @@ export class HudUI {
     ctx.font = '700 11px "JetBrains Mono", monospace';
     ctx.fillText(unitText, cx, cy + 30);
 
-    // Gear badge
-    ctx.fillStyle = '#e63946';
+    // Gear badge (N on grid, R in reverse, M1..M6 forward)
+    const gTxt = gearLabel || `M${gear}`;
+    ctx.fillStyle = gTxt === 'R' ? '#f59e0b' : gTxt === 'N' ? '#475569' : '#e63946';
     ctx.fillRect(cx - 20, cy + 44, 40, 26);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = gTxt === 'R' ? '#0b0d11' : '#ffffff';
     ctx.font = 'italic 800 18px "Barlow Condensed", sans-serif';
-    ctx.fillText(`M${gear}`, cx, cy + 63);
+    ctx.fillText(gTxt, cx, cy + 63);
 
     // Vertical Nitro bar on left of tachometer
     const bx = 54;
@@ -201,13 +217,24 @@ export class HudUI {
     ctx.clearRect(0, 0, w, h);
 
     const pts = track.samples;
-    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-    for (let i = 0; i < pts.length; i += 6) {
-      const p = pts[i].pos;
-      if (p.x < minX) minX = p.x;
-      if (p.x > maxX) maxX = p.x;
-      if (p.z < minZ) minZ = p.z;
-      if (p.z > maxZ) maxZ = p.z;
+    let minX;
+    let maxX;
+    let minZ;
+    let maxZ;
+    if (track.bounds) {
+      ({ minX, maxX, minZ, maxZ } = track.bounds);
+    } else {
+      minX = Infinity;
+      maxX = -Infinity;
+      minZ = Infinity;
+      maxZ = -Infinity;
+      for (let i = 0; i < pts.length; i += 6) {
+        const p = pts[i].pos;
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.z < minZ) minZ = p.z;
+        if (p.z > maxZ) maxZ = p.z;
+      }
     }
     const pad = 16;
     const scale = Math.min((w - pad * 2) / Math.max(1, maxX - minX), (h - pad * 2) / Math.max(1, maxZ - minZ));
@@ -216,8 +243,9 @@ export class HudUI {
     const tx = (x) => w / 2 + (x - cx) * scale;
     const ty = (z) => h / 2 + (z - cz) * scale;
 
+    const step = Math.max(2, Math.floor(pts.length / 95));
     ctx.beginPath();
-    for (let i = 0; i < pts.length; i += 4) {
+    for (let i = 0; i < pts.length; i += step) {
       const p = pts[i].pos;
       if (i === 0) ctx.moveTo(tx(p.x), ty(p.z));
       else ctx.lineTo(tx(p.x), ty(p.z));

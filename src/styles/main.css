@@ -18,9 +18,9 @@
   --text-secondary: #cbd5e1;
   --text-muted: #8b9bb0;
 
-  --font-display: 'Barlow Condensed', system-ui, -apple-system, sans-serif;
-  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-display: 'Barlow Condensed', 'Liberation Sans Narrow', 'Nimbus Sans Narrow', system-ui, -apple-system, sans-serif;
+  --font-body: 'Inter', 'DejaVu Sans', 'Liberation Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', ui-monospace, monospace;
 
   --radius-sm: 4px;
   --radius-md: 8px;
@@ -2090,8 +2090,9 @@ kbd {
 
 .fps-counter {
   position: fixed;
-  top: 68px;
-  left: 16px;
+  top: 66px;
+  right: 24px;
+  left: auto;
   z-index: 60;
   padding: 4px 10px;
   background: rgba(11, 13, 17, 0.88);
@@ -2104,9 +2105,20 @@ kbd {
   pointer-events: none;
 }
 
+body[data-screen='garage'] .fps-counter {
+  top: 74px;
+  right: 356px;
+}
+
+body[data-screen='customize'] .fps-counter {
+  top: 74px;
+  right: 426px;
+}
+
 body.in-race .fps-counter {
   top: 104px;
   left: 24px;
+  right: auto;
 }
 
 .modal-settings {
@@ -2357,5 +2369,64 @@ body.touch-off .touch-controls {
   .settings-sandbox-row {
     flex-direction: column;
     align-items: stretch;
+  }
+}
+
+/* Compact vertical layout for ThinkPad T420 1024x576 and 1366x768 windows with panel/tiling bars */
+@media (max-height: 680px) {
+  .top-bar {
+    height: 50px;
+    padding: 0 16px;
+  }
+  .screen-title {
+    padding: 62px 28px 16px;
+  }
+  .title-content {
+    margin-bottom: 14px;
+  }
+  .title-headline {
+    font-size: clamp(42px, 6.4vw, 72px);
+    margin-bottom: 6px;
+  }
+  .title-subtitle {
+    font-size: 15px;
+    margin-bottom: 14px;
+  }
+  .btn-lg {
+    padding: 10px 20px;
+    font-size: 17px;
+  }
+  .division-card-mini {
+    height: 84px;
+  }
+  .div-mini-meta {
+    padding: 8px 10px;
+  }
+  .div-mini-meta strong {
+    font-size: 16px;
+  }
+  .garage-top-filters,
+  .garage-specs-panel,
+  .customize-camera-bar,
+  .customize-drawer {
+    top: 60px;
+  }
+  .garage-specs-panel {
+    max-height: calc(100vh - 196px);
+    padding: 12px 14px;
+  }
+  .garage-carousel-wrap {
+    bottom: 10px;
+    padding: 7px 10px;
+  }
+  .garage-viewport-hint {
+    bottom: 128px;
+  }
+  .screen-tracks {
+    padding: 62px 18px 16px;
+  }
+  .modal-card {
+    padding: 16px 18px;
+    max-height: 95vh;
   }
 }

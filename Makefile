@@ -12,7 +12,13 @@ ICON_DIR := $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps
 .PHONY: build run run-web test install uninstall
 
 build:
-	@if [ ! -f dist/index.html ] || [ "$(FORCE_BUILD)" = "1" ]; then \
+	@needs_build=0; \
+	if [ ! -f dist/index.html ] || [ "$(FORCE_BUILD)" = "1" ]; then \
+		needs_build=1; \
+	elif [ -n "$$(find index.html package.json vite.config.js src public -newer dist/index.html -print -quit 2>/dev/null)" ]; then \
+		needs_build=1; \
+	fi; \
+	if [ "$$needs_build" = "1" ]; then \
 		if [ ! -d node_modules ]; then \
 			$(NPM) ci --no-audit --no-fund || $(NPM) install --no-audit --no-fund; \
 		fi; \

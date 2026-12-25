@@ -17,7 +17,7 @@ import {
   computeCarStats,
   getCarById,
 } from '../cars/carCatalog.js';
-import { getCarConfig, getState, updateCarVisual, upgradeCarPart } from '../state/gameState.js';
+import { formatSpeed, getCarConfig, getState, updateCarVisual, upgradeCarPart } from '../state/gameState.js';
 import { audioEngine } from '../audio/audioEngine.js';
 
 export function createCustomizeUI({ garageScene, onBackGarage, onGoTracks }) {
@@ -81,27 +81,30 @@ export function createCustomizeUI({ garageScene, onBackGarage, onGoTracks }) {
   }
 
   function applyVisual(patch, camHint = null) {
-    const carId = getState().selectedCarId;
+    const state = getState();
+    const carId = state.selectedCarId;
     const car = getCarById(carId);
     const cfg = updateCarVisual(carId, patch);
-    garageScene.showCar(car, cfg);
+    garageScene.showCar(car, cfg, state.settings.shaderQuality === 'fast');
     if (camHint) setCam(camHint);
     renderDrawer();
     renderStats();
   }
 
   function renderStats() {
-    const car = getCarById(getState().selectedCarId);
+    const state = getState();
+    const car = getCarById(state.selectedCarId);
     const cfg = getCarConfig(car.id);
     const cur = computeCarStats(car, cfg);
     const prev = hoverUpgrade ? computeCarStats(car, cfg, hoverUpgrade) : cur;
     const cls = prev.piClass.toLowerCase();
+    const unit = state.settings.speedUnit;
 
     titleEl.textContent = car.name;
     piBadgeEl.innerHTML = `<span class="pi-letter cls-${cls}">${prev.piClass}</span><span class="pi-num">${prev.pi}</span>`;
 
     const rows = [
-      ['Velocidad', cur.speedScore, prev.speedScore, `${prev.topSpeedKmh} km/h`],
+      ['Velocidad', cur.speedScore, prev.speedScore, formatSpeed(prev.topSpeedKmh, unit)],
       ['Aceleración', cur.accelScore, prev.accelScore, `${prev.accel0to100}s`],
       ['Manejo', cur.handlingScore, prev.handlingScore, `${prev.handlingScore}`],
       ['Frenado', cur.brakingScore, prev.brakingScore, `${prev.brakingScore}`],
@@ -204,10 +207,11 @@ export function createCustomizeUI({ garageScene, onBackGarage, onGoTracks }) {
     bodyEl.querySelectorAll('input[data-picker]').forEach((inp) => {
       inp.addEventListener('input', () => {
         const key = inp.dataset.picker;
-        const carId = getState().selectedCarId;
+        const state = getState();
+        const carId = state.selectedCarId;
         const car = getCarById(carId);
         const updated = updateCarVisual(carId, { [key]: inp.value });
-        garageScene.showCar(car, updated);
+        garageScene.showCar(car, updated, state.settings.shaderQuality === 'fast');
       });
     });
   }

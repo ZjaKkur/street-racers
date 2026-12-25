@@ -149,35 +149,107 @@ function createInitialState() {
   };
 }
 
+let hadSavedStateOnBoot = false;
 let state = loadState();
 const listeners = new Set();
+const isArchRuntime = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('arch') === '1';
+
+function mergeLoadedState(base, parsed) {
+  if (!parsed || typeof parsed !== 'object') return base;
+  return {
+    ...base,
+    ...parsed,
+    raceSetup: { ...base.raceSetup, ...(parsed.raceSetup || {}) },
+    settings: { ...base.settings, ...(parsed.settings || {}) },
+    bestLaps: parsed.bestLaps && typeof parsed.bestLaps === 'object' ? parsed.bestLaps : {},
+    cars: parsed.cars && typeof parsed.cars === 'object' ? parsed.cars : {},
+  };
+}
 
 function loadState() {
   const base = createInitialState();
   try {
+    if (typeof window !== 'undefined' && window.__ARCH_INITIAL_SAVE__ && typeof window.__ARCH_INITIAL_SAVE__ === 'object') {
+      hadSavedStateOnBoot = true;
+      const hydrated = mergeLoadedState(base, window.__ARCH_INITIAL_SAVE__);
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify(hydrated));
+      } catch {}
+      return hydrated;
+    }
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return base;
     const parsed = JSON.parse(raw);
-    return {
-      ...base,
-      ...parsed,
-      raceSetup: { ...base.raceSetup, ...(parsed.raceSetup || {}) },
-      settings: { ...base.settings, ...(parsed.settings || {}) },
-      bestLaps: parsed.bestLaps || {},
-      cars: parsed.cars || {},
-    };
+    hadSavedStateOnBoot = true;
+    return mergeLoadedState(base, parsed);
   } catch {
     return base;
   }
 }
 
+let archSyncTimer = null;
+function syncToArchBackend(serialized) {
+  if (typeof window === 'undefined') return;
+  const handler = window.webkit?.messageHandlers?.archWindow;
+  if (handler && typeof handler.postMessage === 'function') {
+    try {
+      handler.postMessage({ type: 'saveState', raw: serialized });
+      return;
+    } catch {}
+  }
+  if (!isArchRuntime || typeof fetch !== 'function') return;
+  if (archSyncTimer) clearTimeout(archSyncTimer);
+  archSyncTimer = setTimeout(() => {
+    fetch('./__arch_save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Street-Racers-Save': '1' },
+      body: serialized,
+    }).catch(() => {});
+  }, 120);
+}
+
+// Hydrate asynchronously from /__arch_save when running in --browser Arch mode without localStorage
+if (isArchRuntime && !hadSavedStateOnBoot && typeof fetch === 'function') {
+  fetch('./__arch_save', { headers: { 'X-Street-Racers-Save': '1' } })
+    .then((res) => (res.status === 200 ? res.json() : null))
+    .then((data) => {
+      if (data && typeof data === 'object' && !hadSavedStateOnBoot) {
+        hadSavedStateOnBoot = true;
+        state = mergeLoadedState(createInitialState(), data);
+        try {
+          localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+        } catch {}
+        for (const fn of listeners) fn(state);
+      }
+    })
+    .catch(() => {});
+}
+
 function persist() {
+  hadSavedStateOnBoot = true;
+  let serialized = null;
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    serialized = JSON.stringify(state);
+    localStorage.setItem(SAVE_KEY, serialized);
   } catch {
     // Ignore storage quota errors
   }
+  if (serialized) {
+    syncToArchBackend(serialized);
+  }
   for (const fn of listeners) fn(state);
+}
+
+export function hasSavedState() {
+  return hadSavedStateOnBoot;
+}
+
+export function formatSpeed(kmh, unit = state.settings?.speedUnit || 'kmh') {
+  const val = Number(kmh) || 0;
+  if (unit === 'mph') {
+    return `${Math.round(val * 0.621371)} mph`;
+  }
+  return `${Math.round(val)} km/h`;
 }
 
 export function subscribeState(fn) {
@@ -267,17 +339,20 @@ export function resetSettingsOnly() {
   return state.settings;
 }
 
-export function recordRaceResult({ trackId, position, bestLapSec, creditsEarned }) {
+export function recordRaceResult({ trackId, position, bestLapSec, creditsEarned, isTimeTrial = false }) {
   state.racesPlayed += 1;
-  if (position === 1) state.wins += 1;
+  if (!isTimeTrial && position === 1) state.wins += 1;
   state.credits += Math.round(creditsEarned);
+  let isNewRecord = false;
   if (bestLapSec && bestLapSec > 0) {
     const prev = state.bestLaps[trackId];
     if (!prev || bestLapSec < prev) {
       state.bestLaps[trackId] = bestLapSec;
+      isNewRecord = true;
     }
   }
   persist();
+  return { isNewRecord };
 }
 
 export function resetSave() {

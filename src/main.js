@@ -4,6 +4,8 @@ import { getTrackById } from './tracks/trackCatalog.js';
 import {
   getState,
   getCarConfig,
+  hasSavedState,
+  formatSpeed,
   subscribeState,
   setSelectedCar,
   setSelectedTrack,
@@ -26,7 +28,27 @@ const container = document.getElementById('webgl-container');
 let renderer = null;
 const fpsCounterEl = document.getElementById('fps-counter');
 
+// Video Recorder (in-game WebM/MP4 capture)
+let mediaRecorder = null;
+let recordedChunks = [];
+let recordedUrl = null;
+let recordedExt = 'webm';
+const recBtn = document.getElementById('btn-hud-rec');
+const recLabel = document.getElementById('hud-rec-label');
+const dlVideoBtn = document.getElementById('btn-download-video');
+
+function stopRecorder() {
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    try {
+      mediaRecorder.stop();
+    } catch {}
+  }
+  recBtn.classList.remove('recording');
+  recLabel.textContent = 'REC';
+}
+
 function createOrReplaceRenderer(antialias = true) {
+  stopRecorder();
   if (renderer) {
     renderer.dispose();
     if (renderer.domElement && renderer.domElement.parentNode) {
@@ -57,21 +79,35 @@ const hudUI = new HudUI();
 
 let activeScreen = 'title';
 let paused = false;
+let launchTimerA = null;
+let launchTimerB = null;
+let launchSeq = 0;
 
-// Video Recorder (in-game WebM capture)
-let mediaRecorder = null;
-let recordedChunks = [];
-let recordedUrl = null;
-const recBtn = document.getElementById('btn-hud-rec');
-const recLabel = document.getElementById('hud-rec-label');
-const dlVideoBtn = document.getElementById('btn-download-video');
-
-function stopRecorder() {
-  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-    mediaRecorder.stop();
+function cancelPendingLaunch() {
+  launchSeq += 1;
+  if (launchTimerA) {
+    clearTimeout(launchTimerA);
+    launchTimerA = null;
   }
-  recBtn.classList.remove('recording');
-  recLabel.textContent = 'REC';
+  if (launchTimerB) {
+    clearTimeout(launchTimerB);
+    launchTimerB = null;
+  }
+}
+
+function pickRecorderMime() {
+  const candidates = [
+    { mime: 'video/webm;codecs=vp8,opus', ext: 'webm' },
+    { mime: 'video/webm;codecs=vp9,opus', ext: 'webm' },
+    { mime: 'video/webm', ext: 'webm' },
+    { mime: 'video/mp4', ext: 'mp4' },
+  ];
+  if (typeof MediaRecorder.isTypeSupported === 'function') {
+    for (const c of candidates) {
+      if (MediaRecorder.isTypeSupported(c.mime)) return c;
+    }
+  }
+  return { mime: '', ext: 'webm' };
 }
 
 function toggleRecorder() {
@@ -96,21 +132,24 @@ function toggleRecorder() {
     if (audioStream) tracks.push(...audioStream.getAudioTracks());
     const combined = new MediaStream(tracks);
 
-    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
-      ? 'video/webm;codecs=vp9,opus'
-      : 'video/webm';
-    mediaRecorder = new MediaRecorder(combined, { mimeType: mime });
+    const chosen = pickRecorderMime();
+    recordedExt = chosen.ext;
+    mediaRecorder = chosen.mime
+      ? new MediaRecorder(combined, { mimeType: chosen.mime })
+      : new MediaRecorder(combined);
     mediaRecorder.ondataavailable = (e) => {
       if (e.data && e.data.size > 0) recordedChunks.push(e.data);
     };
     mediaRecorder.onstop = () => {
       if (recordedChunks.length > 0) {
-        const blob = new Blob(recordedChunks, { type: 'video/webm' });
+        const blobType = chosen.mime || 'video/webm';
+        const blob = new Blob(recordedChunks, { type: blobType });
         recordedUrl = URL.createObjectURL(blob);
+        dlVideoBtn.textContent = `⬇ DESCARGAR VIDEO (.${recordedExt.toUpperCase()})`;
         dlVideoBtn.classList.remove('hidden');
       }
     };
-    mediaRecorder.start(200);
+    mediaRecorder.start(250);
     recBtn.classList.add('recording');
     recLabel.textContent = 'STOP';
     hudUI.showToast('GRABANDO VIDEO...');
@@ -121,7 +160,7 @@ function toggleRecorder() {
 
 const raceEngine = new RaceEngine({
   onCountdown: (stage) => hudUI.setCountdown(stage),
-  onToast: (txt) => hudUI.showToast(txt),
+  onToast: (txt, dur) => hudUI.showToast(txt, dur),
   onCameraChange: (name) => hudUI.setCameraName(name),
   onNextRadio: () => cycleRadio(),
   onTogglePause: () => togglePause(),
@@ -172,8 +211,21 @@ function syncTopBar() {
 
 subscribeState(() => syncTopBar());
 
+function updateGaragePanelOffset(screenName = activeScreen) {
+  if (screenName === 'garage') {
+    garageScene.setPanelOffset(window.innerWidth > 820 ? 1.1 : 0);
+  } else if (screenName === 'customize') {
+    garageScene.setPanelOffset(window.innerWidth > 820 ? 1.35 : 0);
+  } else {
+    garageScene.setPanelOffset(0);
+  }
+}
+
 function navigateTo(screenName) {
   audioEngine.ensureContext();
+  if (screenName !== 'loading' && screenName !== 'race') {
+    cancelPendingLaunch();
+  }
   if (activeScreen === 'race' && screenName !== 'race') {
     stopRecorder();
     raceEngine.dispose();
@@ -190,33 +242,37 @@ function navigateTo(screenName) {
 
   topBar.classList.toggle('race-hidden', screenName === 'race' || screenName === 'loading');
   document.body.classList.toggle('in-race', screenName === 'race');
+  document.body.dataset.screen = screenName;
   document.querySelectorAll('.nav-tab').forEach((t) => {
     t.classList.toggle('active', t.dataset.nav === screenName);
   });
 
+  updateGaragePanelOffset(screenName);
   if (screenName === 'garage') {
-    garageScene.setPanelOffset(window.innerWidth > 820 ? 1.1 : 0);
     garageScene.setCameraPreset('overview');
     garageUI.refresh();
   } else if (screenName === 'customize') {
-    garageScene.setPanelOffset(window.innerWidth > 820 ? 1.35 : 0);
     garageScene.setCameraPreset('overview');
     customizeUI.refresh();
   } else if (screenName === 'tracks') {
     trackUI.refresh();
-  } else if (screenName === 'title') {
-    garageScene.setPanelOffset(0);
   }
   syncTopBar();
 }
 
 function launchRace() {
+  cancelPendingLaunch();
+  const seq = launchSeq;
   audioEngine.ensureContext();
   const st = getState();
   const car = getCarById(st.selectedCarId);
   const cfg = getCarConfig(car.id);
   const stats = computeCarStats(car, cfg);
   const tr = getTrackById(st.selectedTrackId);
+
+  paused = false;
+  document.getElementById('modal-pause').classList.add('hidden');
+  document.getElementById('modal-results').classList.add('hidden');
 
   // Show loading interstitial
   document.getElementById('loading-track-img').src = tr.image;
@@ -229,7 +285,8 @@ function launchRace() {
 
   dlVideoBtn.classList.add('hidden');
 
-  setTimeout(() => {
+  launchTimerA = setTimeout(() => {
+    if (seq !== launchSeq) return;
     fill.style.width = '68%';
     raceEngine.setupRace({
       carDef: car,
@@ -244,7 +301,8 @@ function launchRace() {
     hudUI.setCameraName(raceEngine.getCameraModeName());
     hudUI.setCountdown(3);
     fill.style.width = '100%';
-    setTimeout(() => {
+    launchTimerB = setTimeout(() => {
+      if (seq !== launchSeq) return;
       navigateTo('race');
     }, 180);
   }, 160);
@@ -269,31 +327,45 @@ function showResultsModal(summary) {
   stopRecorder();
   const state = getState();
   const tr = getTrackById(state.selectedTrackId);
+  const isTimeTrial = state.raceSetup.mode === 'timetrial';
   const posRewards = [18000, 11000, 7500, 4500, 3000, 2000];
-  const basePrize = posRewards[(summary.position - 1)] || 2000;
+  const basePrize = isTimeTrial ? 8000 : posRewards[summary.position - 1] || 2000;
   const driftBonus = Math.min(8000, Math.round(summary.driftTotal * 0.4));
-  const diffMult = state.raceSetup.difficulty === 'legend' ? 1.5 : state.raceSetup.difficulty === 'pro' ? 1.2 : 1.0;
+  const diffMult = isTimeTrial
+    ? 1.0
+    : state.raceSetup.difficulty === 'legend'
+      ? 1.5
+      : state.raceSetup.difficulty === 'pro'
+        ? 1.2
+        : 1.0;
   const totalEarned = Math.round((basePrize + driftBonus) * diffMult);
 
-  recordRaceResult({
+  const { isNewRecord } = recordRaceResult({
     trackId: tr.id,
     position: summary.position,
     bestLapSec: summary.bestLap,
     creditsEarned: totalEarned,
+    isTimeTrial,
   });
 
   document.getElementById('results-track-label').textContent = `${tr.flag} ${tr.country.toUpperCase()} · ${tr.name}`;
-  document.getElementById('results-title').textContent =
-    summary.position === 1
-      ? '¡1º LUGAR — VICTORIA!'
-      : `${summary.position}º LUGAR — CARRERA TERMINADA`;
+  if (isTimeTrial) {
+    document.getElementById('results-title').textContent = isNewRecord
+      ? '¡CONTRARRELOJ — NUEVO RÉCORD!'
+      : '¡CONTRARRELOJ COMPLETADA!';
+  } else {
+    document.getElementById('results-title').textContent =
+      summary.position === 1
+        ? '¡1º LUGAR — VICTORIA!'
+        : `${summary.position}º LUGAR — CARRERA TERMINADA`;
+  }
   document.getElementById('results-credits-earned').textContent = `+$${totalEarned.toLocaleString()}`;
 
   document.getElementById('results-tbody').innerHTML = summary.standings
     .map(
       (r) => `
       <tr class="${r.isPlayer ? 'is-player' : ''}">
-        <td>${r.pos}º</td>
+        <td>${isTimeTrial ? '⏱' : `${r.pos}º`}</td>
         <td>${r.isPlayer ? '★ TÚ — ' : ''}${r.name}</td>
         <td>${formatTime(r.time)}</td>
       </tr>
@@ -301,14 +373,16 @@ function showResultsModal(summary) {
     )
     .join('');
 
+  const prizeLabel = isTimeTrial ? 'Premio Contrarreloj' : 'Premio de Posición';
+  const recordBadge = isNewRecord ? ' <span style="color:#22c55e">★ RÉCORD</span>' : '';
   document.getElementById('results-summary-box').innerHTML = `
-    <div class="bonus-row"><span>Premio de Posición</span><strong>$${basePrize.toLocaleString()}</strong></div>
+    <div class="bonus-row"><span>${prizeLabel}</span><strong>$${basePrize.toLocaleString()}</strong></div>
     <div class="bonus-row"><span>Bono de Drift (${summary.driftTotal.toLocaleString()} pts)</span><strong>$${driftBonus.toLocaleString()}</strong></div>
-    <div class="bonus-row"><span>Multiplicador IA</span><strong>x${diffMult.toFixed(1)}</strong></div>
+    ${isTimeTrial ? '' : `<div class="bonus-row"><span>Multiplicador IA</span><strong>x${diffMult.toFixed(1)}</strong></div>`}
     <div class="bonus-row" style="border-top:1px solid rgba(255,255,255,0.12);padding-top:8px;margin-top:4px">
-      <span>Mejor Vuelta</span><strong>${formatTime(summary.bestLap)}</strong>
+      <span>Mejor Vuelta${recordBadge}</span><strong>${formatTime(summary.bestLap)}</strong>
     </div>
-    <div class="bonus-row"><span>Velocidad Máxima</span><strong>${summary.topSpeedKmh} km/h</strong></div>
+    <div class="bonus-row"><span>Velocidad Máxima</span><strong>${formatSpeed(summary.topSpeedKmh, state.settings.speedUnit)}</strong></div>
   `;
 
   if (recordedUrl) dlVideoBtn.classList.remove('hidden');
@@ -348,8 +422,17 @@ function sendArchWindowCommand(payload) {
   }
 }
 
+function markSceneMaterialsNeedsUpdate(scene) {
+  scene.traverse((obj) => {
+    if (!obj.material) return;
+    if (Array.isArray(obj.material)) obj.material.forEach((m) => { m.needsUpdate = true; });
+    else obj.material.needsUpdate = true;
+  });
+}
+
 function applyRuntimeSettings({ recreateRenderer = false, rebuildCars = false } = {}) {
   const s = getState().settings;
+  const nextTone = s.shaderQuality === 'fast' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
   if (recreateRenderer) {
     createOrReplaceRenderer(s.antialias !== false);
   } else {
@@ -357,7 +440,11 @@ function applyRuntimeSettings({ recreateRenderer = false, rebuildCars = false } 
     const scale = Math.max(0.4, Math.min(1.0, Number(s.renderScale) || 0.85));
     renderer.setPixelRatio(Math.max(0.5, baseDpr * scale));
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.toneMapping = s.shaderQuality === 'fast' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+    if (renderer.toneMapping !== nextTone) {
+      renderer.toneMapping = nextTone;
+      markSceneMaterialsNeedsUpdate(garageScene.scene);
+      markSceneMaterialsNeedsUpdate(raceEngine.scene);
+    }
   }
 
   document.body.classList.toggle('perf-no-blur', !s.uiBlur);
@@ -371,6 +458,11 @@ function applyRuntimeSettings({ recreateRenderer = false, rebuildCars = false } 
     garageScene.showCar(car, getCarConfig(car.id), s.shaderQuality === 'fast');
   }
   raceEngine.applySettings(s);
+
+  // Refresh active menu panel if speed unit or graphics changed
+  if (activeScreen === 'garage') garageUI.refresh();
+  else if (activeScreen === 'customize') customizeUI.refresh();
+  else if (activeScreen === 'tracks') trackUI.refresh();
 }
 
 const settingsUI = createSettingsUI({
@@ -383,9 +475,6 @@ const settingsUI = createSettingsUI({
   onResetAllData: () => {
     applyRuntimeSettings({ recreateRenderer: true, rebuildCars: true });
     syncTopBar();
-    if (activeScreen === 'garage') garageUI.refresh();
-    if (activeScreen === 'customize') customizeUI.refresh();
-    if (activeScreen === 'tracks') trackUI.refresh();
   },
 });
 
@@ -412,6 +501,14 @@ document.getElementById('btn-watch-trailer').addEventListener('click', () => ope
 document.getElementById('btn-close-trailer').addEventListener('click', () => closeTrailer());
 document.getElementById('btn-open-settings').addEventListener('click', () => openSettings('graphics'));
 document.getElementById('btn-settings-top').addEventListener('click', () => openSettings('graphics'));
+
+// Close trailer / settings modals when clicking outside the dialog card
+trailerModal.addEventListener('click', (e) => {
+  if (e.target === trailerModal) closeTrailer();
+});
+document.getElementById('modal-settings').addEventListener('click', (e) => {
+  if (e.target.id === 'modal-settings') settingsUI.close();
+});
 
 document.getElementById('btn-mute-top').addEventListener('click', () => {
   audioEngine.ensureContext();
@@ -448,7 +545,7 @@ dlVideoBtn.addEventListener('click', () => {
   if (!recordedUrl) return;
   const a = document.createElement('a');
   a.href = recordedUrl;
-  a.download = `street-racers-${getState().selectedTrackId}.webm`;
+  a.download = `street-racers-${getState().selectedTrackId}.${recordedExt}`;
   a.click();
 });
 document.getElementById('btn-results-rematch').addEventListener('click', () => {
@@ -470,22 +567,26 @@ document.querySelectorAll('[data-touch]').forEach((btn) => {
   btn.addEventListener('pointerleave', setOff);
 });
 
-// Resize listener
+// Resize listener (handles Arch Linux tiling WMs like Hyprland/Sway/i3 smoothly)
 window.addEventListener('resize', () => {
   const w = window.innerWidth;
   const h = window.innerHeight;
   renderer.setSize(w, h);
   garageScene.resize(w, h);
   raceEngine.resize(w, h);
+  updateGaragePanelOffset();
 });
 
 // Parse optional Arch Linux launcher CLI query parameters
 const launchParams = new URLSearchParams(window.location.search);
+const hadBootSave = hasSavedState();
 if (launchParams.get('reset') === '1') {
   resetSave();
 }
 if (launchParams.get('perf')) {
   applyGraphicsPreset(launchParams.get('perf'));
+} else if (launchParams.get('perf_default') && !hadBootSave) {
+  applyGraphicsPreset(launchParams.get('perf_default'));
 }
 if (launchParams.get('car')) {
   setSelectedCar(launchParams.get('car'));
@@ -497,19 +598,34 @@ if (launchParams.get('mute') === '1') {
   updateSettings({ muted: true });
 }
 
-// F11 fullscreen toggle in standard browser mode (GTK wrapper handles F11 natively)
-if (launchParams.get('arch') !== '1') {
-  window.addEventListener('keydown', (e) => {
-    if (e.code === 'F11') {
+// Unified global keyboard shortcuts (Escape modal stack + browser F11 fallback)
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && !e.repeat) {
+    if (settingsUI.isOpen()) {
       e.preventDefault();
-      sendArchWindowCommand({ type: 'toggleFullscreen' });
+      settingsUI.close();
+      return;
     }
-  });
-}
+    if (!trailerModal.classList.contains('hidden')) {
+      e.preventDefault();
+      closeTrailer();
+      return;
+    }
+    if (activeScreen === 'race' && !raceEngine.finished) {
+      e.preventDefault();
+      togglePause();
+      return;
+    }
+  }
+  if (e.code === 'F11' && launchParams.get('arch') !== '1') {
+    e.preventDefault();
+    sendArchWindowCommand({ type: 'toggleFullscreen' });
+  }
+});
 
 // Initialize audio, graphics settings & initial 3D showroom car
 audioEngine.applySettings(getState().settings);
-applyRuntimeSettings({ recreateRenderer: false, rebuildCars: true });
+applyRuntimeSettings({ recreateRenderer: getState().settings.antialias === false, rebuildCars: true });
 syncTopBar();
 if (launchParams.get('quickrace') === '1') {
   launchRace();

@@ -267,12 +267,26 @@ function buildBarrierWall(samples, lateralOffset, height, thickness, mat) {
   return new THREE.Mesh(g, mat);
 }
 
-function buildCurbs(group, samples, halfW, theme) {
+function makeTrackMat(color, props = {}, fastShaders = false) {
+  if (fastShaders) {
+    const lambertProps = { color };
+    if (props.map) lambertProps.map = props.map;
+    if (props.emissive) lambertProps.emissive = props.emissive;
+    if (props.emissiveMap) lambertProps.emissiveMap = props.emissiveMap;
+    if (props.emissiveIntensity !== undefined) lambertProps.emissiveIntensity = props.emissiveIntensity;
+    if (props.side !== undefined) lambertProps.side = props.side;
+    if (props.transparent !== undefined) lambertProps.transparent = props.transparent;
+    if (props.opacity !== undefined) lambertProps.opacity = props.opacity;
+    return new THREE.MeshLambertMaterial(lambertProps);
+  }
+  return new THREE.MeshStandardMaterial({ color, ...props });
+}
+
+function buildCurbs(group, samples, halfW, theme, fastShaders = false) {
   const curbW = 1.15;
-  const matA = new THREE.MeshStandardMaterial({ color: theme.curbA, roughness: 0.72 });
-  const matB = new THREE.MeshStandardMaterial({ color: theme.curbB, roughness: 0.72 });
+  const matA = makeTrackMat(theme.curbA, { roughness: 0.72 }, fastShaders);
+  const matB = makeTrackMat(theme.curbB, { roughness: 0.72 }, fastShaders);
   const segGeom = new THREE.BoxGeometry(curbW, 0.22, 4.4);
-  const perSide = Math.floor(samples.length / 2);
 
   const instA = new THREE.InstancedMesh(segGeom, matA, samples.length);
   const instB = new THREE.InstancedMesh(segGeom, matB, samples.length);
@@ -297,11 +311,10 @@ function buildCurbs(group, samples, halfW, theme) {
   }
   instA.count = ca;
   instB.count = cb;
-  void perSide;
   group.add(instA, instB);
 }
 
-function buildStartGantry(group, samples, halfW) {
+function buildStartGantry(group, samples, halfW, fastShaders = false) {
   const s = samples[0];
   const yaw = Math.atan2(s.tangent.x, s.tangent.z);
   const gantry = new THREE.Group();
@@ -317,8 +330,8 @@ function buildStartGantry(group, samples, halfW) {
   strip.position.y = 0.08;
   gantry.add(strip);
 
-  const trussMat = new THREE.MeshStandardMaterial({ color: '#1b2029', metalness: 0.72, roughness: 0.35 });
-  const redMat = new THREE.MeshStandardMaterial({ color: '#e63946', emissive: '#e63946', emissiveIntensity: 0.75 });
+  const trussMat = makeTrackMat('#1b2029', { metalness: 0.72, roughness: 0.35 }, fastShaders);
+  const redMat = makeTrackMat('#e63946', { emissive: '#e63946', emissiveIntensity: 0.75 }, fastShaders);
   const pillarH = 10.5;
 
   for (const side of [-1, 1]) {
@@ -335,7 +348,7 @@ function buildStartGantry(group, samples, halfW) {
   gantry.add(bar);
 
   // Starting light pods hanging below beam
-  const podMat = new THREE.MeshStandardMaterial({ color: '#111419', roughness: 0.5 });
+  const podMat = makeTrackMat('#111419', { roughness: 0.5 }, fastShaders);
   const lightMats = [];
   for (let i = -2; i <= 2; i++) {
     const pod = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.4, 0.5), podMat);
@@ -356,9 +369,9 @@ function buildStartGantry(group, samples, halfW) {
   return lightMats;
 }
 
-function buildCornerChevrons(group, samples, halfW) {
+function buildCornerChevrons(group, samples, halfW, fastShaders = false) {
   const mat = new THREE.MeshBasicMaterial({ color: '#ffae00' });
-  const boardMat = new THREE.MeshStandardMaterial({ color: '#111419', roughness: 0.6 });
+  const boardMat = makeTrackMat('#111419', { roughness: 0.6 }, fastShaders);
   const dummy = new THREE.Object3D();
   const positions = [];
 
@@ -406,9 +419,7 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
   const fastShaders = graphics.shaderQuality === 'fast';
 
   // Ground plane
-  const groundMat = fastShaders
-    ? new THREE.MeshLambertMaterial({ color: theme.groundColor })
-    : new THREE.MeshStandardMaterial({ color: theme.groundColor, roughness: 0.94, metalness: 0.04 });
+  const groundMat = makeTrackMat(theme.groundColor, { roughness: 0.94, metalness: 0.04 }, fastShaders);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(2800, 2800), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = theme.scenery === 'tokyo' ? -8 : -0.6;
@@ -416,13 +427,7 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
 
   // Water plane for coastal/bay tracks
   if (['italy', 'monaco', 'miami', 'singapore', 'tokyo'].includes(sc)) {
-    const waterMat = fastShaders
-      ? new THREE.MeshLambertMaterial({ color: theme.waterColor })
-      : new THREE.MeshStandardMaterial({
-          color: theme.waterColor,
-          roughness: 0.22,
-          metalness: 0.55,
-        });
+    const waterMat = makeTrackMat(theme.waterColor, { roughness: 0.22, metalness: 0.55 }, fastShaders);
     const water = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), waterMat);
     water.rotation.x = -Math.PI / 2;
     water.position.y = theme.waterLevel;
@@ -430,8 +435,8 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
   }
 
   // Track support deck beneath elevated road sections (important for Miami bridge & Tokyo Wangan & elevation changes)
-  const deckMat = new THREE.MeshStandardMaterial({ color: '#2b303a', roughness: 0.85, side: THREE.DoubleSide });
-  const pillarMat = new THREE.MeshStandardMaterial({ color: '#3b424f', roughness: 0.85 });
+  const deckMat = makeTrackMat('#2b303a', { roughness: 0.85, side: THREE.DoubleSide }, fastShaders);
+  const pillarMat = makeTrackMat('#3b424f', { roughness: 0.85 }, fastShaders);
   const pillarInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.1, 1.35, 24, 8), pillarMat, Math.ceil(samples.length / 10));
   const dummy = new THREE.Object3D();
   let pCount = 0;
@@ -453,7 +458,7 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
   // Optional tunnel (Monaco)
   if (theme.tunnelRange) {
     const [u0, u1] = theme.tunnelRange;
-    const tMat = new THREE.MeshStandardMaterial({ color: '#2a2e38', roughness: 0.9, side: THREE.DoubleSide });
+    const tMat = makeTrackMat('#2a2e38', { roughness: 0.9, side: THREE.DoubleSide }, fastShaders);
     const lightMat = new THREE.MeshBasicMaterial({ color: '#ffe5aa' });
     for (let i = 0; i < samples.length; i += 3) {
       const s = samples[i];
@@ -487,7 +492,7 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
     const midIdx = Math.floor(midU * samples.length) % samples.length;
     const s = samples[midIdx];
     const yaw = Math.atan2(s.tangent.x, s.tangent.z);
-    const towerMat = new THREE.MeshStandardMaterial({ color: '#e8edf2', roughness: 0.45 });
+    const towerMat = makeTrackMat('#e8edf2', { roughness: 0.45 }, fastShaders);
     const cableMat = new THREE.MeshBasicMaterial({ color: '#99f6ff' });
     const archGroup = new THREE.Group();
     archGroup.position.copy(s.pos);
@@ -516,9 +521,9 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
   // Regional Instanced Trees / Buildings / Landmarks
   if (sc === 'italy' || sc === 'germany' || sc === 'brazil') {
     const isCypress = sc === 'italy';
-    const trunkMat = new THREE.MeshStandardMaterial({ color: '#4d3726', roughness: 0.95 });
+    const trunkMat = makeTrackMat('#4d3726', { roughness: 0.95 }, fastShaders);
     const foliageColor = sc === 'italy' ? '#2c5933' : sc === 'germany' ? '#1b3b28' : '#2d7a36';
-    const foliageMat = new THREE.MeshStandardMaterial({ color: foliageColor, roughness: 0.9 });
+    const foliageMat = makeTrackMat(foliageColor, { roughness: 0.9 }, fastShaders);
     const treeCount = Math.max(40, Math.round((sc === 'germany' ? 280 : 180) * propMul));
     const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.55, 4.5, 6), trunkMat, treeCount);
     const crownGeom = isCypress
@@ -547,8 +552,8 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
     group.add(trunkInst, crownInst);
 
     // Distant grandstands near start/finish
-    const standMat = new THREE.MeshStandardMaterial({ color: sc === 'brazil' ? '#facc15' : '#e2e8f0', roughness: 0.75 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: '#1e2430', roughness: 0.65 });
+    const standMat = makeTrackMat(sc === 'brazil' ? '#facc15' : '#e2e8f0', { roughness: 0.75 }, fastShaders);
+    const roofMat = makeTrackMat('#1e2430', { roughness: 0.65 }, fastShaders);
     const s0 = samples[0];
     const yaw0 = Math.atan2(s0.tangent.x, s0.tangent.z);
     const standPos = s0.pos.clone().addScaledVector(s0.right, -(halfW + 18));
@@ -565,8 +570,8 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
 
     // Add coastal villas for Italy
     if (sc === 'italy') {
-      const villaMat = new THREE.MeshStandardMaterial({ color: '#e6c5a3', roughness: 0.85 });
-      const tileMat = new THREE.MeshStandardMaterial({ color: '#a84a2d', roughness: 0.9 });
+      const villaMat = makeTrackMat('#e6c5a3', { roughness: 0.85 }, fastShaders);
+      const tileMat = makeTrackMat('#a84a2d', { roughness: 0.9 }, fastShaders);
       for (let i = 20; i < samples.length; i += 48) {
         const s = samples[i];
         const vp = s.pos.clone().addScaledVector(s.right, halfW + 40 + Math.random() * 25);
@@ -581,8 +586,8 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
     }
   } else if (sc === 'miami') {
     // Realistic multi-frond palm trees + pastel Art-Deco hotels
-    const trunkMat = new THREE.MeshStandardMaterial({ color: '#6e5238', roughness: 0.95 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: '#2b8a4e', roughness: 0.85, side: THREE.DoubleSide });
+    const trunkMat = makeTrackMat('#6e5238', { roughness: 0.95 }, fastShaders);
+    const leafMat = makeTrackMat('#2b8a4e', { roughness: 0.85, side: THREE.DoubleSide }, fastShaders);
     const palmCount = Math.max(30, Math.round(120 * propMul));
     const tInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.26, 0.48, 13, 6), trunkMat, palmCount);
     const frondGeom = new THREE.ConeGeometry(0.85, 5.2, 4);
@@ -615,7 +620,7 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
     group.add(tInst, fInst);
 
     const bTex = createWindowBuildingTexture(['#ffe5b4', '#9ceeff', '#ffb6d2']);
-    const bMat = new THREE.MeshStandardMaterial({ map: bTex, color: '#e8d8df', roughness: 0.45 });
+    const bMat = makeTrackMat('#e8d8df', { map: bTex, roughness: 0.45 }, fastShaders);
     for (let i = 0; i < samples.length; i += 24) {
       const s = samples[i];
       if (theme.bridgeRange && s.u >= theme.bridgeRange[0] && s.u <= theme.bridgeRange[1]) continue;
@@ -628,8 +633,8 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
   } else if (sc === 'monaco') {
     // Terraced Riviera buildings + glowing yachts in harbor
     const bTex = createWindowBuildingTexture(['#ffe29e', '#fff4d4']);
-    const bMat = new THREE.MeshStandardMaterial({ map: bTex, color: '#d8c5b4', roughness: 0.6 });
-    const yachtMat = new THREE.MeshStandardMaterial({ color: '#f4f7fb', roughness: 0.28, metalness: 0.2 });
+    const bMat = makeTrackMat('#d8c5b4', { map: bTex, roughness: 0.6 }, fastShaders);
+    const yachtMat = makeTrackMat('#f4f7fb', { roughness: 0.28, metalness: 0.2 }, fastShaders);
     for (let i = 0; i < samples.length; i += 18) {
       const s = samples[i];
       const bp = s.pos.clone().addScaledVector(s.right, -(halfW + 26 + Math.random() * 30));
@@ -656,14 +661,18 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
     const bTex = createWindowBuildingTexture(
       sc === 'tokyo' ? ['#8ad4ff', '#ffbb66', '#ff6470', '#ffffff'] : ['#b6e4ff', '#ffeaa7', '#ffffff']
     );
-    const bMat = new THREE.MeshStandardMaterial({
-      map: bTex,
-      emissiveMap: bTex,
-      emissive: '#ffffff',
-      emissiveIntensity: 0.72,
-      roughness: 0.3,
-      metalness: 0.6,
-    });
+    const bMat = makeTrackMat(
+      '#ffffff',
+      {
+        map: bTex,
+        emissiveMap: bTex,
+        emissive: '#ffffff',
+        emissiveIntensity: 0.72,
+        roughness: 0.3,
+        metalness: 0.6,
+      },
+      fastShaders
+    );
     const bCount = Math.max(28, Math.round(96 * propMul));
     const bInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), bMat, bCount);
     scatterPropsAlongTrack(group, samples, halfW, {
@@ -685,7 +694,7 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
     group.add(bInst);
 
     // Street lamps / floodlights lining track
-    const poleMat = new THREE.MeshStandardMaterial({ color: '#333a45', roughness: 0.5, metalness: 0.7 });
+    const poleMat = makeTrackMat('#333a45', { roughness: 0.5, metalness: 0.7 }, fastShaders);
     const glowMat = new THREE.MeshBasicMaterial({ color: sc === 'tokyo' ? '#ffb74d' : '#eef6ff' });
     const lampCount = Math.floor(samples.length / 8);
     const poleInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.25, 11, 6), poleMat, lampCount);
@@ -711,8 +720,8 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
       // Glowing red-white Tokyo Tower landmark inside city skyline
       const tGroup = new THREE.Group();
       tGroup.position.set(20, -10, -40);
-      const redGlow = new THREE.MeshStandardMaterial({ color: '#ff3b30', emissive: '#ff2b20', emissiveIntensity: 0.75 });
-      const whiteGlow = new THREE.MeshStandardMaterial({ color: '#f8fafc', emissive: '#ffe4c4', emissiveIntensity: 0.55 });
+      const redGlow = makeTrackMat('#ff3b30', { emissive: '#ff2b20', emissiveIntensity: 0.75 }, fastShaders);
+      const whiteGlow = makeTrackMat('#f8fafc', { emissive: '#ffe4c4', emissiveIntensity: 0.55 }, fastShaders);
       const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(16, 40, 80, 4), redGlow);
       seg1.position.y = 40;
       const obs1 = new THREE.Mesh(new THREE.BoxGeometry(36, 9, 36), whiteGlow);
@@ -743,7 +752,7 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
         pod.position.set(Math.cos(ang) * 48, Math.sin(ang) * 48, 0);
         wheelSpin.add(pod);
       }
-      const legMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.6, roughness: 0.4 });
+      const legMat = makeTrackMat('#cbd5e1', { metalness: 0.6, roughness: 0.4 }, fastShaders);
       const legL = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.2, 68, 8), legMat);
       legL.position.set(-16, -32, 0);
       legL.rotation.z = -0.25;
@@ -766,7 +775,7 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
       }
       const skypark = new THREE.Mesh(
         new THREE.BoxGeometry(118, 9, 28),
-        new THREE.MeshStandardMaterial({ color: '#f1f5f9', emissive: '#e0f2fe', emissiveIntensity: 0.35 })
+        makeTrackMat('#f1f5f9', { emissive: '#e0f2fe', emissiveIntensity: 0.35 }, fastShaders)
       );
       skypark.position.set(0, 111, 0);
       bayGroup.add(skypark);
@@ -774,27 +783,42 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
     }
   }
 
-  // Optional rain streaks for Tokyo Wangan (scaled by particles setting)
-  if (theme.rain && (graphics.particles || 'high') !== 'off') {
-    const rainCount = graphics.particles === 'low' ? 240 : 900;
-    const pos = new Float32Array(rainCount * 3);
-    for (let i = 0; i < rainCount; i++) {
+  // Optional rain streaks for Tokyo Wangan (dynamically togglable via setParticlesMode)
+  let rainPts = null;
+  let rainGeom = null;
+  if (theme.rain) {
+    const maxRainCount = 900;
+    const pos = new Float32Array(maxRainCount * 3);
+    for (let i = 0; i < maxRainCount; i++) {
       pos[i * 3] = (Math.random() - 0.5) * 160;
       pos[i * 3 + 1] = Math.random() * 55;
       pos[i * 3 + 2] = (Math.random() - 0.5) * 160;
     }
-    const rg = new THREE.BufferGeometry();
-    rg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    rainGeom = new THREE.BufferGeometry();
+    rainGeom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const rm = new THREE.PointsMaterial({ color: '#c8dcff', size: 0.32, transparent: true, opacity: 0.55 });
-    const rainPts = new THREE.Points(rg, rm);
+    rainPts = new THREE.Points(rainGeom, rm);
+    const applyRainMode = (mode) => {
+      if (!rainPts || !rainGeom) return;
+      if (mode === 'off') {
+        rainPts.visible = false;
+      } else {
+        rainPts.visible = true;
+        rainGeom.setDrawRange(0, mode === 'low' ? 240 : maxRainCount);
+      }
+    };
+    applyRainMode(graphics.particles || 'low');
+    rainPts.userData.applyRainMode = applyRainMode;
     group.add(rainPts);
     animated.push((dt, playerPos) => {
+      if (!rainPts.visible) return;
       if (playerPos) {
         rainPts.position.x = playerPos.x;
         rainPts.position.z = playerPos.z;
       }
-      const attr = rg.attributes.position;
-      for (let i = 0; i < rainCount; i++) {
+      const activeCount = rainGeom.drawRange.count === Infinity ? maxRainCount : rainGeom.drawRange.count;
+      const attr = rainGeom.attributes.position;
+      for (let i = 0; i < activeCount; i++) {
         let y = attr.getY(i) - dt * 52;
         if (y < 0) y = 55;
         attr.setY(i, y);
@@ -803,7 +827,14 @@ function buildScenery(group, trackDef, samples, halfW, graphics = {}) {
     });
   }
 
-  return animated;
+  return {
+    animated,
+    setParticlesMode: (mode) => {
+      if (rainPts && rainPts.userData.applyRainMode) {
+        rainPts.userData.applyRainMode(mode);
+      }
+    },
+  };
 }
 
 function buildRibbonGeometryMesh(samples, offsetLeft, offsetRight, yOffset, mat) {
@@ -822,6 +853,20 @@ export function buildTrack(trackDef, graphics = {}) {
 
   const { curve, samples, totalLength } = sampleTrackSpline(trackDef.points, sampleCount);
 
+  // Precompute 2D bounds once for zero-cost HUD minimap rendering
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (let i = 0; i < samples.length; i++) {
+    const p = samples[i].pos;
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+  }
+  const bounds = { minX, maxX, minZ, maxZ };
+
   const group = new THREE.Group();
   group.name = `track_${trackDef.id}`;
 
@@ -836,34 +881,32 @@ export function buildTrack(trackDef, graphics = {}) {
 
   // Road surface ribbon
   const asphaltTex = createAsphaltTexture(theme.asphaltColor, theme.wet, isLow);
-  const roadMat = fastShaders
-    ? new THREE.MeshLambertMaterial({ map: asphaltTex, side: THREE.DoubleSide })
-    : new THREE.MeshStandardMaterial({
-        map: asphaltTex,
-        roughness: theme.wet ? 0.24 : 0.78,
-        metalness: theme.wet ? 0.38 : 0.06,
-        side: THREE.DoubleSide,
-      });
+  const roadMat = makeTrackMat(
+    '#ffffff',
+    {
+      map: asphaltTex,
+      roughness: theme.wet ? 0.24 : 0.78,
+      metalness: theme.wet ? 0.38 : 0.06,
+      side: THREE.DoubleSide,
+    },
+    fastShaders
+  );
   const roadMesh = new THREE.Mesh(buildRibbonGeometry(samples, -halfWidth, halfWidth, 0.02, 0.042), roadMat);
   group.add(roadMesh);
 
   // Outer barrier walls (concrete / steel guardrails)
   const wallColor = theme.night ? '#3f4858' : '#b8c0c9';
-  const wallMat = fastShaders
-    ? new THREE.MeshLambertMaterial({ color: wallColor })
-    : new THREE.MeshStandardMaterial({
-        color: wallColor,
-        roughness: 0.65,
-        metalness: 0.25,
-      });
+  const wallMat = makeTrackMat(wallColor, { roughness: 0.65, metalness: 0.25 }, fastShaders);
   group.add(buildBarrierWall(samples, -halfWidth - 1.15, 1.35, 0.65, wallMat));
   group.add(buildBarrierWall(samples, halfWidth + 1.15, 1.35, 0.65, wallMat));
 
   // Curbs, Gantry, Chevrons & Environment Scenery
-  buildCurbs(group, samples, halfWidth, theme);
-  const gantryLights = buildStartGantry(group, samples, halfWidth);
-  buildCornerChevrons(group, samples, halfWidth);
-  const animated = buildScenery(group, trackDef, samples, halfWidth, graphics);
+  buildCurbs(group, samples, halfWidth, theme, fastShaders);
+  const gantryLights = buildStartGantry(group, samples, halfWidth, fastShaders);
+  buildCornerChevrons(group, samples, halfWidth, fastShaders);
+  const { animated, setParticlesMode } = buildScenery(group, trackDef, samples, halfWidth, graphics);
+
+  const fallbackDistSq = (halfWidth * 2.5) * (halfWidth * 2.5);
 
   function projectPoint(worldPos, hintIdx = -1) {
     const n = samples.length;
@@ -882,7 +925,10 @@ export function buildTrack(trackDef, graphics = {}) {
           bestIdx = idx;
         }
       }
-    } else {
+    }
+
+    if (hintIdx < 0 || bestDistSq > fallbackDistSq) {
+      bestDistSq = Infinity;
       for (let i = 0; i < n; i++) {
         const p = samples[i].pos;
         const dx = worldPos.x - p.x;
@@ -925,12 +971,19 @@ export function buildTrack(trackDef, graphics = {}) {
     for (const fn of animated) fn(dt, playerPos);
   }
 
+  function disposeMat(mat) {
+    if (!mat) return;
+    if (mat.map) mat.map.dispose();
+    if (mat.emissiveMap) mat.emissiveMap.dispose();
+    mat.dispose();
+  }
+
   function dispose() {
     group.traverse((obj) => {
       if (obj.geometry) obj.geometry.dispose();
       if (obj.material) {
-        if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-        else obj.material.dispose();
+        if (Array.isArray(obj.material)) obj.material.forEach(disposeMat);
+        else disposeMat(obj.material);
       }
     });
   }
@@ -939,12 +992,14 @@ export function buildTrack(trackDef, graphics = {}) {
     group,
     curve,
     samples,
+    bounds,
     totalLength,
     halfWidth,
     projectPoint,
     getFrameAtS,
     setCountdownLights,
     setSkyRadius,
+    setParticlesMode,
     update,
     dispose,
   };

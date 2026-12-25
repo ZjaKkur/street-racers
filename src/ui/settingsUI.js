@@ -247,24 +247,51 @@ export function createSettingsUI({
     sync();
   });
 
-  document.getElementById('btn-reset-save').addEventListener('click', () => {
+  const resetSaveBtn = document.getElementById('btn-reset-save');
+  let resetConfirmArmed = false;
+  let resetConfirmTimer = null;
+
+  function disarmResetSave() {
+    resetConfirmArmed = false;
+    if (resetConfirmTimer) {
+      clearTimeout(resetConfirmTimer);
+      resetConfirmTimer = null;
+    }
+    resetSaveBtn.textContent = 'Reiniciar Progreso';
+  }
+
+  resetSaveBtn.addEventListener('click', () => {
+    audioEngine.playUIClick();
+    if (!resetConfirmArmed) {
+      resetConfirmArmed = true;
+      resetSaveBtn.textContent = '¿Confirmar Reinicio?';
+      resetConfirmTimer = setTimeout(disarmResetSave, 3500);
+      return;
+    }
+    disarmResetSave();
     resetSave();
     audioEngine.applySettings(getState().settings);
     onResetAllData();
     sync();
   });
 
+  function isOpen() {
+    return !modal.classList.contains('hidden');
+  }
+
   function open(defaultTab = 'graphics') {
+    disarmResetSave();
     sync();
     showTab(defaultTab);
     modal.classList.remove('hidden');
   }
 
   function close() {
+    disarmResetSave();
     modal.classList.add('hidden');
   }
 
   closeBtn.addEventListener('click', close);
 
-  return { open, close, sync, showTab };
+  return { open, close, sync, showTab, isOpen };
 }

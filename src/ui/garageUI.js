@@ -1,5 +1,5 @@
 import { CARS, DIVISIONS, computeCarStats, getCarById } from '../cars/carCatalog.js';
-import { getCarConfig, getState, setSelectedCar } from '../state/gameState.js';
+import { formatSpeed, getCarConfig, getState, setSelectedCar } from '../state/gameState.js';
 import { audioEngine } from '../audio/audioEngine.js';
 
 export function createGarageUI({ garageScene, onOpenCustomize, onOpenTracks }) {
@@ -26,7 +26,9 @@ export function createGarageUI({ garageScene, onOpenCustomize, onOpenTracks }) {
   }
 
   function renderCarousel() {
-    const selectedId = getState().selectedCarId;
+    const state = getState();
+    const selectedId = state.selectedCarId;
+    const unit = state.settings.speedUnit;
     const filtered = activeDiv === 'all' ? CARS : CARS.filter((c) => c.division === activeDiv);
 
     carouselEl.innerHTML = filtered
@@ -41,7 +43,7 @@ export function createGarageUI({ garageScene, onOpenCustomize, onOpenTracks }) {
             </div>
             <div class="car-card-name">${car.name}</div>
             <div class="car-card-sub">
-              <span>${car.drivetrain} · ${st.topSpeedKmh} km/h</span>
+              <span>${car.drivetrain} · ${formatSpeed(st.topSpeedKmh, unit)}</span>
               <span class="car-card-pi">${st.piClass} ${st.pi}</span>
             </div>
           </button>
@@ -58,14 +60,17 @@ export function createGarageUI({ garageScene, onOpenCustomize, onOpenTracks }) {
   }
 
   function renderSpecs() {
-    const car = getCarById(getState().selectedCarId);
+    const state = getState();
+    const car = getCarById(state.selectedCarId);
     const cfg = getCarConfig(car.id);
     const st = computeCarStats(car, cfg);
     const cls = st.piClass.toLowerCase();
+    const unit = state.settings.speedUnit;
+    const accelLabel = unit === 'mph' ? `0-60: ${st.accel0to100}s` : `0-100: ${st.accel0to100}s`;
 
     const rows = [
-      ['Velocidad Máx.', st.speedScore, `${st.topSpeedKmh} km/h`],
-      ['Aceleración', st.accelScore, `0-100: ${st.accel0to100}s`],
+      ['Velocidad Máx.', st.speedScore, formatSpeed(st.topSpeedKmh, unit)],
+      ['Aceleración', st.accelScore, accelLabel],
       ['Manejo / Agarre', st.handlingScore, `${st.handlingScore}`],
       ['Frenado', st.brakingScore, `${st.brakingScore}`],
       ['Nitro (NOS)', st.nitroScore, `${st.nitroScore}`],
@@ -129,9 +134,10 @@ export function createGarageUI({ garageScene, onOpenCustomize, onOpenTracks }) {
 
   function selectCar(carId, playRev = false) {
     setSelectedCar(carId);
+    const state = getState();
     const car = getCarById(carId);
     const cfg = getCarConfig(car.id);
-    garageScene.showCar(car, cfg);
+    garageScene.showCar(car, cfg, state.settings.shaderQuality === 'fast');
     if (playRev) {
       garageScene.triggerRev();
       audioEngine.playGarageRev(car.audioProfile);
@@ -156,8 +162,9 @@ export function createGarageUI({ garageScene, onOpenCustomize, onOpenTracks }) {
     renderTabs();
     renderCarousel();
     renderSpecs();
-    const car = getCarById(getState().selectedCarId);
-    garageScene.showCar(car, getCarConfig(car.id));
+    const state = getState();
+    const car = getCarById(state.selectedCarId);
+    garageScene.showCar(car, getCarConfig(car.id), state.settings.shaderQuality === 'fast');
   }
 
   return { refresh, setDivisionFilter, selectCar };

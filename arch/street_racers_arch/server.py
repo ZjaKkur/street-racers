@@ -11,6 +11,9 @@ import threading
 from urllib.parse import unquote, urlsplit
 
 from . import APP_ID
+from .storage import load_save_json, write_save_json
+
+DEFAULT_PREFERRED_PORT = 47321
 
 MIME_MAP = {
     ".html": "text/html; charset=utf-8",
@@ -34,6 +37,11 @@ MIME_MAP = {
 }
 
 RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+
+
+class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
 
 
 def find_web_root(explicit_root: str | Path | None = None) -> Path:
@@ -118,6 +126,56 @@ def _make_handler(web_root: Path):
             # Silence routine access logs in desktop window mode
             return
 
+        def _check_save_header(self) -> bool:
+            return self.headers.get("X-Street-Racers-Save") == "1"
+
+        def _handle_get_save(self, send_body: bool) -> None:
+            if not self._check_save_header():
+                self.send_error(HTTPStatus.FORBIDDEN)
+                return
+            raw = load_save_json()
+            if raw is None:
+                self.send_response(HTTPStatus.NO_CONTENT)
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                return
+            payload = raw.encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if send_body:
+                self.wfile.write(payload)
+
+        def _handle_post_save(self) -> None:
+            if not self._check_save_header():
+                self.send_error(HTTPStatus.FORBIDDEN)
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+            except ValueError:
+                self.send_error(HTTPStatus.BAD_REQUEST)
+                return
+            if length <= 0 or length > 262144:
+                self.send_error(HTTPStatus.BAD_REQUEST)
+                return
+            body = self.rfile.read(length).decode("utf-8", errors="replace")
+            if not write_save_json(body):
+                self.send_error(HTTPStatus.BAD_REQUEST)
+                return
+            resp = b'{"ok":true}'
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(resp)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(resp)
+
         def _resolve_target(self) -> Path | HTTPStatus:
             raw_path = urlsplit(self.path).path
             rel = unquote(raw_path).lstrip("/")
@@ -139,6 +197,10 @@ def _make_handler(web_root: Path):
             return candidate
 
         def _serve(self, send_body: bool) -> None:
+            if urlsplit(self.path).path == "/__arch_save":
+                self._handle_get_save(send_body=send_body)
+                return
+
             target = self._resolve_target()
             if isinstance(target, HTTPStatus):
                 self.send_error(target)
@@ -201,14 +263,21 @@ def _make_handler(web_root: Path):
         def do_HEAD(self) -> None:  # noqa: N802
             self._serve(send_body=False)
 
+        def do_POST(self) -> None:  # noqa: N802
+            if urlsplit(self.path).path == "/__arch_save":
+                self._handle_post_save()
+                return
+            self.send_error(HTTPStatus.METHOD_NOT_ALLOWED)
+
     return AssetHandler
 
 
 class LocalAssetServer:
-    """Thread-backed loopback HTTP server bound to an ephemeral free port."""
+    """Thread-backed loopback HTTP server bound to a deterministic preferred port (with fallback)."""
 
-    def __init__(self, web_root: Path):
+    def __init__(self, web_root: Path, preferred_port: int = DEFAULT_PREFERRED_PORT):
         self.web_root = web_root.resolve()
+        self.preferred_port = int(preferred_port)
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self.port: int = 0
@@ -223,8 +292,22 @@ class LocalAssetServer:
         if self._server is not None:
             return self
         handler = _make_handler(self.web_root)
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-        self._server.daemon_threads = True
+        ports_to_try: list[int] = []
+        if self.preferred_port > 0:
+            ports_to_try.extend(range(self.preferred_port, self.preferred_port + 6))
+        ports_to_try.append(0)
+
+        last_err: OSError | None = None
+        for candidate_port in ports_to_try:
+            try:
+                self._server = _ReusableThreadingHTTPServer(("127.0.0.1", candidate_port), handler)
+                break
+            except OSError as exc:
+                last_err = exc
+                self._server = None
+        if self._server is None:
+            raise RuntimeError(f"No se pudo iniciar servidor local: {last_err}")
+
         self.port = self._server.server_address[1]
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()

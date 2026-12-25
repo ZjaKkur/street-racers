@@ -11,14 +11,48 @@ import time
 import webbrowser
 
 from . import APP_ID, APP_TITLE
-from .storage import ensure_runtime_dirs, get_videos_dir
+from .storage import ensure_runtime_dirs, get_videos_dir, load_save_json, write_save_json
+
+# Intel Sandy Bridge (Gen6 HD 2000/3000, e.g. ThinkPad T420 / X220) PCI device IDs
+SANDY_BRIDGE_PCI_IDS = frozenset({
+    "0x0102",
+    "0x0106",
+    "0x010a",
+    "0x0112",
+    "0x0116",
+    "0x0122",
+    "0x0126",
+})
+
+
+def detect_sandy_bridge_gpu() -> bool:
+    """Return True if an Intel Sandy Bridge (HD 2000/3000) GPU is present in /sys/class/drm."""
+    drm_root = Path("/sys/class/drm")
+    if not drm_root.is_dir():
+        return False
+    try:
+        for card_dir in drm_root.glob("card[0-9]*"):
+            dev_dir = card_dir / "device"
+            vendor_file = dev_dir / "vendor"
+            device_file = dev_dir / "device"
+            if not (vendor_file.is_file() and device_file.is_file()):
+                continue
+            vendor = vendor_file.read_text(encoding="utf-8").strip().lower()
+            device = device_file.read_text(encoding="utf-8").strip().lower()
+            if vendor == "0x8086" and device in SANDY_BRIDGE_PCI_IDS:
+                return True
+    except OSError:
+        return False
+    return False
 
 
 def configure_graphics_env(no_dmabuf: bool = False, software_gl: bool = False) -> None:
     """Configure WebKitGTK/Mesa environment flags before importing WebKit2."""
     is_wayland = os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
     has_nvidia = Path("/proc/driver/nvidia/version").exists()
-    if no_dmabuf or (is_wayland and has_nvidia):
+    is_sandy_bridge = detect_sandy_bridge_gpu()
+    force_dmabuf = os.environ.get("STREET_RACERS_FORCE_DMABUF") == "1"
+    if no_dmabuf or (is_wayland and has_nvidia) or (is_sandy_bridge and not force_dmabuf):
         os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
     if software_gl:
         os.environ.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
@@ -93,11 +127,26 @@ def launch_gtk_window(
     if hasattr(settings, "set_hardware_acceleration_policy") and hasattr(
         WebKit2, "HardwareAccelerationPolicy"
     ):
-        settings.set_hardware_acceleration_policy(
+        policy = (
             WebKit2.HardwareAccelerationPolicy.ON_DEMAND
+            if software_gl
+            else WebKit2.HardwareAccelerationPolicy.ALWAYS
         )
+        settings.set_hardware_acceleration_policy(policy)
 
     ucm = WebKit2.UserContentManager()
+    initial_save = load_save_json()
+    if initial_save and hasattr(WebKit2, "UserScript"):
+        inject_js = f"window.__ARCH_INITIAL_SAVE__ = {initial_save};"
+        script = WebKit2.UserScript.new(
+            inject_js,
+            WebKit2.UserContentInjectedFrames.TOP_FRAME,
+            WebKit2.UserScriptInjectionTime.START,
+            None,
+            None,
+        )
+        ucm.add_script(script)
+
     webview = WebKit2.WebView(web_context=web_context, user_content_manager=ucm)
     webview.set_settings(settings)
 
@@ -108,7 +157,7 @@ def launch_gtk_window(
 
     window = Gtk.Window(title=APP_TITLE)
     window.set_default_size(int(width), int(height))
-    window.set_size_request(900, 560)
+    window.set_size_request(900, 540)
     if hasattr(window, "set_wmclass"):
         window.set_wmclass(APP_ID, APP_TITLE)
     if icon_path and icon_path.is_file():
@@ -126,6 +175,10 @@ def launch_gtk_window(
         else:
             window.unfullscreen()
             state["fullscreen"] = False
+
+    def _on_window_state(_widget, event) -> bool:
+        state["fullscreen"] = bool(event.new_window_state & Gdk.WindowState.FULLSCREEN)
+        return False
 
     def _on_arch_window_msg(_ucm, js_result) -> None:
         try:
@@ -145,6 +198,10 @@ def launch_gtk_window(
                 h = max(480, min(2160, int(payload.get("height", 720))))
                 _set_fullscreen(False)
                 window.resize(w, h)
+            elif cmd == "saveState":
+                raw = payload.get("raw")
+                if isinstance(raw, str):
+                    write_save_json(raw)
         except Exception as exc:
             print(f"[Street Racers] archWindow bridge error: {exc}", file=sys.stderr)
 
@@ -167,6 +224,7 @@ def launch_gtk_window(
         print(f"[Street Racers] Error cargando {failing_uri}: {error}", file=sys.stderr)
         return False
 
+    window.connect("window-state-event", _on_window_state)
     window.connect("key-press-event", _on_key_press)
     window.connect("destroy", Gtk.main_quit)
     webview.connect("load-failed", _on_load_failed)
@@ -188,12 +246,17 @@ def launch_gtk_window(
     return 1 if state["load_failed"] else 0
 
 
-def launch_browser_fallback(url: str, fullscreen: bool = False) -> int:
+def launch_browser_fallback(
+    url: str,
+    fullscreen: bool = False,
+    width: int = 1280,
+    height: int = 720,
+) -> int:
     chromium_bins = ("chromium", "google-chrome-stable", "google-chrome", "brave", "vivaldi")
     for bin_name in chromium_bins:
         exe = shutil.which(bin_name)
         if exe:
-            args = [exe, f"--app={url}", "--window-size=1280,720"]
+            args = [exe, f"--app={url}", f"--window-size={int(width)},{int(height)}"]
             if fullscreen:
                 args.append("--start-fullscreen")
             proc = subprocess.Popen(args)
